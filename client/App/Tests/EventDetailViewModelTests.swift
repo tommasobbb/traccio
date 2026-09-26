@@ -81,6 +81,11 @@ struct EventDetailViewModelTests {
         #expect(model.selectedCategory == .category(rootID))
         model.selectCategory(rootID)  // tapping again clears it
         #expect(model.selectedCategory == .none)
+        model.scrubCategory(rootID)
+        model.scrubCategory(rootID)  // scrubbing back onto it keeps it
+        #expect(model.selectedCategory == .category(rootID))
+        model.clearCategorySelection()
+        #expect(model.selectedCategory == .none)
 
         model.toggleCategoryExpanded(rootID)
         #expect(model.expandedCategoryRootIDs.contains(rootID))

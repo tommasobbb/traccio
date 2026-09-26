@@ -27,6 +27,10 @@ struct CategoryBreakdownList: View {
     let currency: String
     let totalSpending: Int
     let expandedRootIDs: Set<UUID>
+    /// The donut's current selection, lighting up the matching root row —
+    /// `.none` (the default) for a list with no donut beside it, e.g.
+    /// `MealVoucherCard`.
+    var highlighted: DashboardViewModel.DonutSelection = .none
     let onToggleExpanded: (UUID) -> Void
     var onDrillThrough: ((UUID?) -> Void)?
 
@@ -47,10 +51,24 @@ struct CategoryBreakdownList: View {
                         ? nil : onDrillThrough.map { drill in { drill(row.categoryID) } }
                 )
                 .padding(.vertical, 8)
+                .background {
+                    RoundedRectangle(cornerRadius: Radius.tile, style: .continuous)
+                        .fill(Palette.neutralFill)
+                        .padding(.horizontal, -8)
+                        .opacity(isHighlighted(row) ? 1 : 0)
+                }
                 if row.id != rows.last?.id {
                     Divider().overlay(Palette.separatorSubtle)
                 }
             }
         }
+        .animation(.spring(response: 0.3, dampingFraction: 0.8), value: highlighted)
+    }
+
+    /// Donut segments are root-level only, so only a root row (not a child,
+    /// not a root's direct-spending remainder) can match the selection;
+    /// `nil` matches the "Senza categoria" row.
+    private func isHighlighted(_ row: CategoryBreakdownRow) -> Bool {
+        row.depth == 0 && !row.isDirectRemainder && highlighted == .category(row.categoryID)
     }
 }

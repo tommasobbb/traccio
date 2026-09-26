@@ -79,44 +79,55 @@ struct BucketBarsChart: View {
             RoundedRectangle(cornerRadius: 2, style: .continuous)
                 .fill(isSelected ? Palette.accent : Palette.ink.opacity(0.16))
                 .frame(height: isDrawn ? max(3, height * bar.fraction) : 0)
+                // Short, so a fast scrub never trails behind the finger.
+                .animation(.easeOut(duration: 0.12), value: isSelected)
         }
         .frame(maxWidth: .infinity)
     }
 
     // MARK: Tooltip
 
+    /// Always laid out, so the card never grows (and shoves everything below
+    /// it down a row) the moment a scrub starts: with nothing selected it
+    /// renders the last bar's badge invisibly, purely to reserve its height.
     @ViewBuilder
     private var tooltip: some View {
-        if let selectedIndex, bars.indices.contains(selectedIndex) {
-            let bar = bars[selectedIndex]
-            // `lineLimit(1)` on the two variable-length runs: without it,
-            // neither has any way to shrink below its unwrapped width, so
-            // once something upstream (`DashboardView`'s `containerRelativeFrame`
-            // guard) proposes this badge less width than it wants, it needs
-            // to be able to truncate instead of wrapping or reporting back
-            // an oversized ideal size — a Spacer is deliberately not added
-            // here, since this badge is meant to hug its own content, not
-            // stretch to fill its row (`tasks/backlog.md`).
-            HStack(spacing: Spacing.tightGap) {
-                Text(TraccioCore.formatCalendarDate(bar.start))
-                    .font(Typography.caption.weight(.semibold))
-                    .foregroundStyle(Palette.ink)
-                    .lineLimit(1)
-                AmountText(
-                    amount: bar.spending, currencyCode: currency, kind: .spending,
-                    font: Typography.caption.weight(.bold)
-                )
-                Text("· \(bar.transactionCount) movimenti")
-                    .font(Typography.caption)
-                    .foregroundStyle(Palette.inkTertiary)
-                    .lineLimit(1)
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(Palette.neutralFill)
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .transition(.opacity)
+        let visibleIndex = selectedIndex.flatMap { bars.indices.contains($0) ? $0 : nil }
+        if let index = visibleIndex ?? bars.indices.last {
+            tooltipBadge(for: bars[index])
+                .opacity(visibleIndex == nil ? 0 : 1)
+                .accessibilityHidden(visibleIndex == nil)
+                .animation(.easeOut(duration: 0.15), value: visibleIndex == nil)
         }
+    }
+
+    private func tooltipBadge(for bar: SpendingBar) -> some View {
+        // `lineLimit(1)` on the two variable-length runs: without it,
+        // neither has any way to shrink below its unwrapped width, so
+        // once something upstream (`DashboardView`'s `containerRelativeFrame`
+        // guard) proposes this badge less width than it wants, it needs
+        // to be able to truncate instead of wrapping or reporting back
+        // an oversized ideal size — a Spacer is deliberately not added
+        // here, since this badge is meant to hug its own content, not
+        // stretch to fill its row (`tasks/backlog.md`).
+        HStack(spacing: Spacing.tightGap) {
+            Text(TraccioCore.formatCalendarDate(bar.start))
+                .font(Typography.caption.weight(.semibold))
+                .foregroundStyle(Palette.ink)
+                .lineLimit(1)
+            AmountText(
+                amount: bar.spending, currencyCode: currency, kind: .spending,
+                font: Typography.caption.weight(.bold)
+            )
+            Text("· \(bar.transactionCount) movimenti")
+                .font(Typography.caption)
+                .foregroundStyle(Palette.inkTertiary)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(Palette.neutralFill)
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     // MARK: Gesture

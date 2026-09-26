@@ -172,6 +172,17 @@ final class EventDetailViewModel {
         selectedCategory = selectedCategory == target ? .none : target
     }
 
+    /// Select a donut segment without toggling — the drag-to-scrub path
+    /// (see `DashboardViewModel.scrubCategory(_:)`).
+    func scrubCategory(_ categoryID: UUID?) {
+        selectedCategory = .category(categoryID)
+    }
+
+    /// Clear the donut selection — a tap in the donut's hole.
+    func clearCategorySelection() {
+        selectedCategory = .none
+    }
+
     /// Toggle a category root's expansion in the breakdown list.
     func toggleCategoryExpanded(_ rootID: UUID) {
         if expandedCategoryRootIDs.contains(rootID) {

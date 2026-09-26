@@ -704,3 +704,25 @@ staying white — the triad's own rule is "brand surfaces yes, figures and
 data rows no," not "colour everywhere." `Palette.accent` (azure) is
 untouched and keeps its existing job everywhere outside a brand surface;
 the triad is additive.
+
+## 2026-09-26 revision: chart polish
+
+Both charts were already interactive (2026-08-26 revision); this closes
+four gaps found on real use, no new pattern:
+
+- **The donut scrubs.** Dragging along the ring selects the segment under
+  the finger, same gesture shape as `BucketBarsChart` (≤5pt of movement is
+  still a tap and still toggles). Scrub *sets* rather than toggles
+  (`scrubCategory(_:)` on both view models), so crossing back onto the
+  selected segment keeps it; the selection haptic ticks once per segment
+  crossed. A tap in the hole clears the selection (`clearCategorySelection()`),
+  which is why the dashboard's centre label is `.allowsHitTesting(false)`.
+- **Selection animates**: a spring on the segments' width/opacity and on
+  the centre label (so `AmountText`'s `.numericText` rolls), a 0.12s ease
+  on the scrubbed bar's fill — short enough not to trail a fast scrub.
+- **The trend tooltip reserves its height.** It used to be inserted only
+  while scrubbing, so the card grew a row and shoved everything below it;
+  now the badge is always laid out, invisible when nothing is selected.
+- **The selected segment lights up its row** in `CategoryBreakdownList` —
+  a `Palette.neutralFill` background, neutral per the accent dosage rule,
+  root rows only (segments are root-level).

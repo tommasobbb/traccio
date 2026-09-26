@@ -252,6 +252,8 @@ struct EventDetailView: View {
                         segments: segments,
                         selection: model.selectedCategory,
                         onSelect: { model.selectCategory($0) },
+                        onScrub: { model.scrubCategory($0) },
+                        onClear: { model.clearCategorySelection() },
                         diameter: 132
                     )
                     Spacer(minLength: 0)
@@ -263,6 +265,7 @@ struct EventDetailView: View {
                     currency: currency,
                     totalSpending: summary.spending,
                     expandedRootIDs: model.expandedCategoryRootIDs,
+                    highlighted: model.selectedCategory,
                     onToggleExpanded: { model.toggleCategoryExpanded($0) },
                     onDrillThrough: { categoryID in
                         let category: TransactionFilter.CategoryFilter =

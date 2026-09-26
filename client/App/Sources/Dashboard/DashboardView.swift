@@ -191,6 +191,8 @@ struct DashboardView: View {
             selectedCategoryID: model.selectedCategoryID,
             expandedRootIDs: model.expandedRootIDs,
             onSelectCategory: { model.selectCategory($0) },
+            onScrubCategory: { model.scrubCategory($0) },
+            onClearCategory: { model.clearCategorySelection() },
             onToggleExpanded: { model.toggleExpanded($0) },
             onDrillThrough: { categoryID in
                 drillThrough.request(model.drillThroughFilter(categoryID: categoryID))

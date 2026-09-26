@@ -18,6 +18,8 @@ struct CategoryBreakdownCard: View {
     let selectedCategoryID: DashboardViewModel.DonutSelection
     let expandedRootIDs: Set<UUID>
     let onSelectCategory: (UUID?) -> Void
+    let onScrubCategory: (UUID?) -> Void
+    let onClearCategory: () -> Void
     let onToggleExpanded: (UUID) -> Void
     let onDrillThrough: (UUID?) -> Void
 
@@ -38,9 +40,14 @@ struct CategoryBreakdownCard: View {
                             segments: segments,
                             selection: selectedCategoryID,
                             onSelect: onSelectCategory,
+                            onScrub: onScrubCategory,
+                            onClear: onClearCategory,
                             diameter: donutDiameter
                         )
+                        // Not hit-testable, so a tap in the hole reaches the
+                        // donut's own gesture (clears the selection).
                         donutCenter
+                            .allowsHitTesting(false)
                     }
                     Spacer(minLength: 0)
                 }
@@ -51,6 +58,7 @@ struct CategoryBreakdownCard: View {
                     currency: summary.currency,
                     totalSpending: summary.spending,
                     expandedRootIDs: expandedRootIDs,
+                    highlighted: selectedCategoryID,
                     onToggleExpanded: onToggleExpanded,
                     onDrillThrough: onDrillThrough
                 )
@@ -85,5 +93,8 @@ struct CategoryBreakdownCard: View {
                 .lineLimit(1)
         }
         .frame(maxWidth: donutDiameter - 32)
+        // Animated, so `AmountText`'s `.numericText` content transition rolls
+        // the figure between categories instead of snapping.
+        .animation(.spring(response: 0.3, dampingFraction: 0.8), value: selectedCategoryID)
     }
 }

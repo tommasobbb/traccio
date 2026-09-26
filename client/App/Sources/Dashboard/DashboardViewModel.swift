@@ -203,6 +203,25 @@ final class DashboardViewModel {
         selectedCategoryID = selectedCategoryID == target ? .none : target
     }
 
+    /// Select a category without toggling — the donut's drag-to-scrub path,
+    /// where crossing back onto the already-selected segment must keep it
+    /// selected rather than flip it off the way a second tap does.
+    ///
+    /// Parameters
+    /// ----------
+    /// categoryID:
+    ///     The category under the finger — `nil` for the "no category"
+    ///     segment, a real id otherwise.
+    func scrubCategory(_ categoryID: UUID?) {
+        selectedCategoryID = .category(categoryID)
+    }
+
+    /// Clear the donut selection back to the period total — a tap in the
+    /// donut's hole.
+    func clearCategorySelection() {
+        selectedCategoryID = .none
+    }
+
     /// Expand or collapse a root's children in the breakdown list.
     ///
     /// Parameters

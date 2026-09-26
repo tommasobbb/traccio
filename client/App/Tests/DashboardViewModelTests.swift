@@ -282,6 +282,36 @@ struct DashboardViewModelTests {
         #expect(model.selectedCategoryID == .category(second))
     }
 
+    // MARK: scrubCategory / clearCategorySelection
+
+    @Test func scrubCategoryKeepsTheAlreadySelectedCategorySelected() {
+        let model = DashboardViewModel(client: FakeAPIClient(), period: .current(now: Self.fixedNow))
+        let categoryID = UUID()
+        model.scrubCategory(categoryID)
+
+        model.scrubCategory(categoryID)
+
+        #expect(model.selectedCategoryID == .category(categoryID))
+    }
+
+    @Test func scrubCategorySwitchesToTheNoCategoryBucket() {
+        let model = DashboardViewModel(client: FakeAPIClient(), period: .current(now: Self.fixedNow))
+        model.selectCategory(UUID())
+
+        model.scrubCategory(nil)
+
+        #expect(model.selectedCategoryID == .category(nil))
+    }
+
+    @Test func clearCategorySelectionReturnsToNone() {
+        let model = DashboardViewModel(client: FakeAPIClient(), period: .current(now: Self.fixedNow))
+        model.selectCategory(UUID())
+
+        model.clearCategorySelection()
+
+        #expect(model.selectedCategoryID == .none)
+    }
+
     @Test func selectCategoryWithNilSelectsTheNoCategoryBucket() {
         let model = DashboardViewModel(client: FakeAPIClient(), period: .current(now: Self.fixedNow))
 

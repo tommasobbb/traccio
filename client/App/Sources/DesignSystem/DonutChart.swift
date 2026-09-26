@@ -25,7 +25,13 @@ struct DonutChart: View {
     /// rather than duplicating it between this view and
     /// `CategoryBreakdownList`.
     let selection: DashboardViewModel.DonutSelection
+    /// A tap on a segment — the view model toggles it.
     let onSelect: (UUID?) -> Void
+    /// A drag crossing onto a segment — the view model sets it without
+    /// toggling, so dragging back onto the selected segment keeps it.
+    let onScrub: (UUID?) -> Void
+    /// A tap in the ring's hole — back to no selection.
+    let onClear: () -> Void
     var diameter: CGFloat = 96
     var lineWidth: CGFloat = 14
     /// Drives the draw-in on appear — each segment starts collapsed to its
@@ -54,12 +60,10 @@ struct DonutChart: View {
                     .rotationEffect(.degrees(-90))
             }
         }
+        .animation(.spring(response: 0.3, dampingFraction: 0.8), value: selection)
         .frame(width: diameter, height: diameter)
         .contentShape(Circle())
-        .gesture(
-            DragGesture(minimumDistance: 0)
-                .onEnded { value in handleTap(at: value.location) }
-        )
+        .gesture(scrubGesture)
         .accessibilityHidden(true)
         .sensoryFeedback(.selection, trigger: selection)
         .onAppear {
@@ -69,14 +73,48 @@ struct DonutChart: View {
         }
     }
 
-    private func handleTap(at location: CGPoint) {
-        let center = diameter / 2
-        let point = (x: Double(location.x - center), y: Double(location.y - center))
+    // MARK: Gesture
+
+    /// Same shape as `BucketBarsChart`'s scrub: dragging selects whichever
+    /// segment is under the finger (reported only when it changes, so the
+    /// selection haptic ticks once per segment crossed, and a finger in the
+    /// hole or off the ring keeps the last one); a drag that barely moved is
+    /// a tap — toggle the segment, or clear the selection from the hole.
+    private var scrubGesture: some Gesture {
+        DragGesture(minimumDistance: 0)
+            .onChanged { value in
+                let movedFar = abs(value.translation.width) > 5 || abs(value.translation.height) > 5
+                guard movedFar, let hit = hit(at: value.location),
+                    selection != .category(hit.categoryID)
+                else { return }
+                onScrub(hit.categoryID)
+            }
+            .onEnded { value in
+                let movedFar = abs(value.translation.width) > 5 || abs(value.translation.height) > 5
+                guard !movedFar else { return }
+                if let hit = hit(at: value.location) {
+                    onSelect(hit.categoryID)
+                } else if isInHole(value.location) {
+                    onClear()
+                }
+            }
+    }
+
+    private func hit(at location: CGPoint) -> DonutSegment? {
         let geometry = DonutGeometry(diameter: Double(diameter), lineWidth: Double(lineWidth))
-        guard let fraction = TraccioCore.fraction(forPoint: point, in: geometry),
-            let hit = TraccioCore.segment(atFraction: fraction, in: segments)
-        else { return }
-        onSelect(hit.categoryID)
+        guard let fraction = TraccioCore.fraction(forPoint: centered(location), in: geometry) else { return nil }
+        return TraccioCore.segment(atFraction: fraction, in: segments)
+    }
+
+    private func isInHole(_ location: CGPoint) -> Bool {
+        let point = centered(location)
+        let innerRadius = Double(diameter / 2 - lineWidth)
+        return (point.x * point.x + point.y * point.y).squareRoot() < innerRadius
+    }
+
+    private func centered(_ location: CGPoint) -> (x: Double, y: Double) {
+        let center = diameter / 2
+        return (x: Double(location.x - center), y: Double(location.y - center))
     }
 
     private func isSelected(_ segment: DonutSegment) -> Bool {
@@ -116,7 +154,9 @@ struct DonutChart: View {
             ),
         ]),
         selection: .none,
-        onSelect: { _ in }
+        onSelect: { _ in },
+        onScrub: { _ in },
+        onClear: {}
     )
     .padding(40)
     .background(Palette.background)
