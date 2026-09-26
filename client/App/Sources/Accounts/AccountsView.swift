@@ -14,6 +14,10 @@ struct AccountsView: View {
     @State private var isPickingInstitution = false
     @State private var isCreatingManualAccount = false
     @State private var isImportingTransactions = false
+    /// The connection queued for disconnect confirmation (ADR 0039). Plain
+    /// view `@State`, deliberately not a property on `model` — see
+    /// `AccountsViewModel.PendingDisconnect`'s doc comment for why.
+    @State private var pendingDisconnect: AccountsViewModel.PendingDisconnect?
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
     @Environment(DataFreshness.self) private var freshness
@@ -123,22 +127,11 @@ struct AccountsView: View {
         .confirmationDialog(
             disconnectDialogTitle,
             isPresented: Binding(
-                get: { model.pendingDisconnect != nil },
-                set: { isPresented in if !isPresented { model.cancelDisconnect() } }
+                get: { pendingDisconnect != nil },
+                set: { isPresented in if !isPresented { pendingDisconnect = nil } }
             ),
             titleVisibility: .visible,
-            // `presenting:` is what makes this actually work: `@Observable`
-            // only tracks a property read synchronously during `body`'s own
-            // execution, and a `Binding(get:)` closure is invoked later, by
-            // the dialog's own presentation machinery — never during `body`.
-            // Reading `model.pendingDisconnect` here, as a plain argument
-            // expression, is a direct read `body` performs, so a change to
-            // it now actually schedules the re-render that picks up the
-            // fresh `isPresented` value. Without this, `pendingDisconnect`
-            // being set after `requestDisconnect`'s network round trip never
-            // told this view to look again — the dialog simply never
-            // appeared, silently, however many times "Scollega" was tapped.
-            presenting: model.pendingDisconnect
+            presenting: pendingDisconnect
         ) { pending in
             disconnectDialogButtons(pending)
         } message: { pending in
@@ -197,7 +190,7 @@ struct AccountsView: View {
     /// SwiftUI reads it once at presentation, so the empty fallback is never
     /// actually seen.
     private var disconnectDialogTitle: String {
-        guard let pending = model.pendingDisconnect else { return "" }
+        guard let pending = pendingDisconnect else { return "" }
         return "Scollegare \(pending.institutionName)?"
     }
 
@@ -226,13 +219,17 @@ struct AccountsView: View {
     @ViewBuilder
     private func disconnectDialogButtons(_ pending: AccountsViewModel.PendingDisconnect) -> some View {
         let isPurging = pending.preview.transactions > 0
+        // Fire-and-forget, exactly like `RuleRow`'s "Elimina" button
+        // (`CategorizationView`): the dialog dismisses the instant either
+        // button is tapped, well before the network call resolves, so there
+        // is no in-flight state left to show inside it — `disconnecting`
+        // stays purely for `AccountsViewModel`'s own bookkeeping.
         Button(isPurging ? "Scollega ed elimina tutto" : "Scollega", role: .destructive) {
-            Task { await model.confirmDisconnect(purge: isPurging) }
+            Task {
+                await model.confirmDisconnect(connectionID: pending.connectionID, purge: isPurging)
+            }
         }
-        .disabled(model.disconnecting.contains(pending.connectionID))
-        Button("Annulla", role: .cancel) {
-            model.cancelDisconnect()
-        }
+        Button("Annulla", role: .cancel) {}
     }
 
     private var accountFailureMessage: String {
@@ -503,17 +500,23 @@ struct AccountsView: View {
     }
 
     /// The one destructive action a connection offers (ADR 0039): tapping it
-    /// loads the deletion preview and stages `.confirmationDialog` — nothing
-    /// is deleted from here directly. `IconButtonLabel` (not `IconButton`,
-    /// which wraps a `Button`) is what lets this wear the same circular
-    /// chrome as `syncButton` while being a `Menu`'s label instead —
-    /// `RuleRow`'s overflow menu is the existing precedent.
+    /// loads the deletion preview and, on success, assigns `pendingDisconnect`
+    /// — the `@State` that stages `.confirmationDialog` — synchronously the
+    /// moment the `await` resumes; nothing is deleted from here directly.
+    /// `IconButtonLabel` (not `IconButton`, which wraps a `Button`) is what
+    /// lets this wear the same circular chrome as `syncButton` while being a
+    /// `Menu`'s label instead — `RuleRow`'s overflow menu is the existing
+    /// precedent for the menu chrome itself.
     private func disconnectMenu(_ connection: ConnectionResponse) -> some View {
         Menu {
             Button(role: .destructive) {
                 Task {
-                    await model.requestDisconnect(
-                        connectionID: connection.id, institutionName: connection.institutionName
+                    guard let preview = await model.loadDisconnectPreview(connectionID: connection.id)
+                    else { return }
+                    pendingDisconnect = AccountsViewModel.PendingDisconnect(
+                        connectionID: connection.id,
+                        institutionName: connection.institutionName,
+                        preview: preview
                     )
                 }
             } label: {

@@ -31,8 +31,22 @@ final class AccountsViewModel {
 
     /// A connection queued for disconnect confirmation, its deletion preview
     /// (ADR 0039) already loaded so the confirmation dialog can name what it
-    /// would remove. The view presents `.confirmationDialog` while this is
-    /// non-`nil`.
+    /// would remove.
+    ///
+    /// Deliberately **not** stored on this `@Observable` model — it lives as
+    /// plain `@State` on `AccountsView` instead, exactly like
+    /// `CategorizationView`'s `ruleToDelete` (`RuleRow`'s own overflow-menu
+    /// delete confirmation). That precedent sets its dialog-driving state
+    /// *synchronously*, in the same turn as the `Menu` action; staging this
+    /// one asynchronously (after `loadDisconnectPreview`'s network round
+    /// trip) *on the model* — read back through an ad-hoc `Binding(get:)` or
+    /// even a direct `presenting:` argument — never reliably re-presented
+    /// the dialog on a real device, even though the preview request itself
+    /// always completed (confirmed live: the deletion-preview `GET` fired on
+    /// every tap, a `DELETE` never once followed). Whatever the exact
+    /// mechanism, plain view `@State` is what this codebase already knows
+    /// works for a `Menu → confirmationDialog` handoff, so this type is now
+    /// only ever assigned to a `@State` var, never to a model property.
     struct PendingDisconnect: Equatable {
         let connectionID: UUID
         let institutionName: String
@@ -109,16 +123,11 @@ final class AccountsViewModel {
     /// Whether the most recent `startConnection(institution:country:)` call
     /// failed.
     private(set) var startConnectionFailed = false
-    /// A connection staged for disconnect confirmation, or `nil` when none is
-    /// pending (ADR 0039). Set by `requestDisconnect(connectionID:)`, cleared
-    /// by `cancelDisconnect()` or a successful `confirmDisconnect(purge:)`.
-    private(set) var pendingDisconnect: PendingDisconnect?
-    /// Set while `requestDisconnect(connectionID:)`'s preview fetch is in
-    /// flight, so the overflow menu can show a spinner instead of a second
-    /// tap starting a second fetch.
+    /// Set while `loadDisconnectPreview(connectionID:)` is in flight, so the
+    /// overflow menu can show a spinner instead of a second tap starting a
+    /// second fetch.
     private(set) var isLoadingDisconnectPreview = false
-    /// Connection ids currently being deleted, so the confirmation dialog's
-    /// destructive button can show its own in-flight state.
+    /// Connection ids currently being deleted (ADR 0039).
     private(set) var disconnecting: Set<UUID> = []
 
     /// Client used to reach the backend. `any APIClientProtocol` rather than
@@ -253,21 +262,25 @@ final class AccountsViewModel {
         }
     }
 
-    /// Load a connection's deletion preview and stage it for confirmation
-    /// (ADR 0039). The view presents `.confirmationDialog` once
-    /// `pendingDisconnect` is set; its buttons call `confirmDisconnect(purge:)`
-    /// or `cancelDisconnect()`.
+    /// Load a connection's deletion preview (ADR 0039).
+    ///
+    /// A pure fetch — it stages nothing itself. The caller (`AccountsView`'s
+    /// `Menu` action) builds its own `@State PendingDisconnect` from the
+    /// result and assigns that synchronously the moment this `await`
+    /// resumes, so the dialog-driving state is always plain view `@State`
+    /// (see `PendingDisconnect`'s own doc comment for why).
     ///
     /// Parameters
     /// ----------
     /// connectionID:
     ///     The connection to preview disconnecting.
-    /// institutionName:
-    ///     Its display name for the dialog's title — carried here rather
-    ///     than looked up again from `state`, since the view already has
-    ///     both from the row it was tapped on.
-    func requestDisconnect(connectionID: UUID, institutionName: String) async {
-        guard !isLoadingDisconnectPreview else { return }
+    ///
+    /// Returns
+    /// -------
+    /// The preview, or `nil` on failure (having recorded `actionFailure`) or
+    /// if a fetch was already in flight.
+    func loadDisconnectPreview(connectionID: UUID) async -> DeletionPreviewResponse? {
+        guard !isLoadingDisconnectPreview else { return nil }
         isLoadingDisconnectPreview = true
         defer { isLoadingDisconnectPreview = false }
         actionFailure = nil
@@ -275,31 +288,26 @@ final class AccountsViewModel {
         guard let preview = try? await client.connectionDeletionPreview(connectionID: connectionID)
         else {
             actionFailure = .generic(connectionID: connectionID)
-            return
+            return nil
         }
-        pendingDisconnect = PendingDisconnect(
-            connectionID: connectionID, institutionName: institutionName, preview: preview
-        )
+        return preview
     }
 
-    /// Dismiss a staged disconnect confirmation without deleting anything.
-    func cancelDisconnect() {
-        pendingDisconnect = nil
-    }
-
-    /// Delete the connection staged by `requestDisconnect(connectionID:institutionName:)`
-    /// (ADR 0039). `purge` must be `true` whenever
-    /// `pendingDisconnect?.preview.transactions` is non-zero — the view only
-    /// offers the "elimina tutto" button in that case, and the plain
-    /// "Scollega" one otherwise. Reloads on success, so the connection (and
-    /// whatever it owned) disappears from the list. A `409
-    /// connection_not_empty` — only reachable if the connection's data
-    /// changed since the preview was loaded — surfaces as
+    /// Delete a connection (ADR 0039).
+    ///
+    /// `purge` must be `true` whenever the deletion preview's `transactions`
+    /// count is non-zero — the view only offers the "elimina tutto" button
+    /// in that case, and the plain "Scollega" one otherwise. Reloads on
+    /// success, so the connection (and whatever it owned) disappears from
+    /// the list. A `409 connection_not_empty` — only reachable if the
+    /// connection's data changed since the preview was loaded — surfaces as
     /// `.connectionNotEmpty` rather than silently doing nothing; any other
     /// failure as `.generic`.
     ///
     /// Parameters
     /// ----------
+    /// connectionID:
+    ///     The connection to delete.
     /// purge:
     ///     Whether to delete the connection's transactions and everything
     ///     that references them along with it.
@@ -307,25 +315,20 @@ final class AccountsViewModel {
     /// Returns
     /// -------
     /// `true` if the connection was deleted, `false` otherwise (having
-    /// already recorded `actionFailure`).
+    /// recorded `actionFailure`).
     @discardableResult
-    func confirmDisconnect(purge: Bool) async -> Bool {
-        guard let pending = pendingDisconnect, !disconnecting.contains(pending.connectionID) else {
-            return false
-        }
-        let connectionID = pending.connectionID
+    func confirmDisconnect(connectionID: UUID, purge: Bool) async -> Bool {
+        guard !disconnecting.contains(connectionID) else { return false }
         disconnecting.insert(connectionID)
         defer { disconnecting.remove(connectionID) }
         actionFailure = nil
 
         do {
             try await client.deleteConnection(connectionID: connectionID, purge: purge)
-            pendingDisconnect = nil
             await load()
             successTick += 1
             return true
         } catch APIError.badStatus(409) {
-            pendingDisconnect = nil
             actionFailure = .connectionNotEmpty(connectionID: connectionID)
             return false
         } catch {
