@@ -33,6 +33,7 @@ from traccio.api.schemas.connections import (
     BackfillLogosResponse,
     ConnectionResponse,
     ConnectionsResponse,
+    DeletionPreviewResponse,
     InstitutionResponse,
     InstitutionsResponse,
     StartConnectionRequest,
@@ -60,6 +61,16 @@ from traccio.domain.enums import ConnectionStatus
 from traccio.domain.models import Connection
 from traccio.domain.sync_schedule import project_schedule
 from traccio.providers.base import BankProvider, ProviderError, SyncContext
+from traccio.services.connections import (
+    ConnectionNotEmptyError,
+    preview_connection_deletion,
+)
+from traccio.services.connections import (
+    ConnectionNotFoundError as ConnectionDeletionNotFoundError,
+)
+from traccio.services.connections import (
+    delete_connection as run_delete_connection,
+)
 from traccio.services.sync import (
     ConnectionNotFoundError,
     ConsentExpiredError,
@@ -523,6 +534,122 @@ def reauthorize_connection(
     return StartConnectionResponse(
         connection_id=connection_id, authorization_url=start.authorization_url
     )
+
+
+@router.get("/connections/{connection_id}/deletion-preview", response_model=DeletionPreviewResponse)
+def connection_deletion_preview(
+    connection_id: UUID,
+    session: Annotated[Session, Depends(get_session)],
+    user_id: Annotated[UUID, Depends(current_user_id)],
+) -> DeletionPreviewResponse:
+    """Count what deleting a connection would remove (ADR 0039).
+
+    Feeds the client's confirmation dialog before it opts into
+    ``DELETE /connections/{id}?purge=true`` on a connection that holds real
+    data. Read-only — nothing is changed. Scoped to the current user.
+
+    Parameters
+    ----------
+    connection_id : UUID
+        The connection to preview.
+    session : Session
+        Request-scoped database session.
+    user_id : UUID
+        The user the connection belongs to.
+
+    Returns
+    -------
+    DeletionPreviewResponse
+        How many accounts, transactions, transfers, and advances would be
+        removed.
+
+    Raises
+    ------
+    HTTPException
+        404 if the connection is unknown or not the caller's.
+    """
+    try:
+        preview = preview_connection_deletion(session, user_id=user_id, connection_id=connection_id)
+    except ConnectionDeletionNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="unknown connection"
+        ) from exc
+
+    return DeletionPreviewResponse(
+        accounts=preview.accounts,
+        transactions=preview.transactions,
+        transfers=preview.transfers,
+        advances=preview.advances,
+    )
+
+
+@router.delete("/connections/{connection_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_connection_endpoint(
+    connection_id: UUID,
+    session: Annotated[Session, Depends(get_session)],
+    user_id: Annotated[UUID, Depends(current_user_id)],
+    provider: Annotated[BankProvider, Depends(get_bank_provider)],
+    cipher: Annotated[TokenCipher, Depends(get_token_cipher_dep)],
+    purge: Annotated[bool, Query()] = False,
+) -> None:
+    """Disconnect a bank, refusing on real data unless ``purge`` is set (ADR 0039).
+
+    A connection with no transaction under any of its accounts is deleted
+    outright — the common case for a bank that turned out to expose nothing
+    over PSD2 (e.g. a securities-only account). One with data is refused
+    (``409 connection_not_empty``) unless the caller passes
+    ``?purge=true``, typically after showing the user
+    ``GET .../deletion-preview``'s counts: every transfer, advance,
+    reimbursement, and transaction the connection's accounts touch is then
+    deleted along with them (an event survives, its membership on those rows
+    cleared — see :mod:`traccio.services.connections`). The provider consent
+    is revoked best-effort; a bank the request cannot reach never blocks the
+    local deletion. Scoped to the current user.
+
+    Parameters
+    ----------
+    connection_id : UUID
+        The connection to delete.
+    session : Session
+        Request-scoped database session.
+    user_id : UUID
+        The user the connection belongs to.
+    provider : BankProvider
+        The bank adapter (Enable Banking), used to best-effort revoke the
+        consent.
+    cipher : Fernet cipher
+        Decrypts the stored consent secret, if any, to pass to the provider.
+    purge : bool, optional
+        Explicit opt-in to delete a connection that holds transactions.
+        Defaults to ``False``.
+
+    Raises
+    ------
+    HTTPException
+        404 if the connection is unknown or not the caller's; 409
+        ``connection_not_empty`` if it holds a transaction and ``purge`` is
+        ``False``.
+    """
+    try:
+        run_delete_connection(
+            session,
+            user_id=user_id,
+            connection_id=connection_id,
+            purge=purge,
+            provider=provider,
+            cipher=cipher,
+        )
+    except ConnectionDeletionNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="unknown connection"
+        ) from exc
+    except ConnectionNotEmptyError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="connection_not_empty"
+        ) from exc
+
+    session.commit()
+    logger.info("connections.delete", connection_id=str(connection_id), purge=purge)
 
 
 @router.post("/connections/backfill-logos", response_model=BackfillLogosResponse)

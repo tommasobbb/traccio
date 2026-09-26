@@ -10,6 +10,8 @@ public protocol ConnectionsAPI: Sendable {
     func syncConnection(connectionID: UUID) async throws -> SyncResponse
     func reauthorizeConnection(connectionID: UUID) async throws -> StartConnectionResponse
     func backfillConnectionLogos() async throws -> BackfillLogosResponse
+    func connectionDeletionPreview(connectionID: UUID) async throws -> DeletionPreviewResponse
+    func deleteConnection(connectionID: UUID, purge: Bool) async throws
 }
 
 // Bank-connection endpoints — split out of APIClient.swift (2026-09-07). The transport
@@ -122,5 +124,50 @@ extension APIClient: ConnectionsAPI {
     /// How many connections gained a logo.
     public func backfillConnectionLogos() async throws -> BackfillLogosResponse {
         try await post("connections/backfill-logos")
+    }
+
+    /// Preview what deleting a connection would remove (ADR 0039).
+    ///
+    /// Mirrors `GET /connections/{id}/deletion-preview`, `200`. Read-only —
+    /// feeds the confirmation dialog shown before the caller opts into
+    /// `deleteConnection(connectionID:purge: true)` on a connection that
+    /// holds real data. A `404` if the connection is unknown or not the
+    /// caller's.
+    ///
+    /// Parameters
+    /// ----------
+    /// connectionID:
+    ///     The connection to preview.
+    ///
+    /// Returns
+    /// -------
+    /// How many accounts, transactions, transfers, and advances would be
+    /// removed.
+    public func connectionDeletionPreview(connectionID: UUID) async throws -> DeletionPreviewResponse {
+        try await get("connections/\(connectionID.uuidString)/deletion-preview")
+    }
+
+    /// Disconnect a bank (ADR 0039).
+    ///
+    /// Mirrors `DELETE /connections/{id}`, `204`. A connection with no
+    /// transaction under any of its accounts is deleted outright with
+    /// `purge: false` — the common case for a bank that turned out to
+    /// expose nothing over PSD2. One with data is refused (`409
+    /// connection_not_empty`) unless `purge` is `true`; the caller shows
+    /// `connectionDeletionPreview(connectionID:)`'s counts first. A `404` if
+    /// the connection is unknown or not the caller's.
+    ///
+    /// Parameters
+    /// ----------
+    /// connectionID:
+    ///     The connection to delete.
+    /// purge:
+    ///     Explicit opt-in to delete a connection that holds transactions.
+    ///     Defaults to `false`.
+    public func deleteConnection(connectionID: UUID, purge: Bool = false) async throws {
+        try await delete(
+            "connections/\(connectionID.uuidString)",
+            query: purge ? [URLQueryItem(name: "purge", value: "true")] : []
+        )
     }
 }

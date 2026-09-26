@@ -439,6 +439,106 @@ def list_transactions_by_ids(
     return {row.id: row_to_transaction(row) for row in rows}
 
 
+def list_transaction_ids_for_accounts(
+    session: Session, *, user_id: UUID, account_ids: Sequence[UUID]
+) -> list[UUID]:
+    """Return the ids of every transaction on any of ``account_ids``.
+
+    Scoped by ``user_id``. Feeds ``services/connections.py``'s deletion
+    preview and cascade (ADR 0039): the full set of a connection's movements,
+    across every one of its accounts, before deciding whether they may be
+    removed and what else (transfers, advances) references them.
+
+    Parameters
+    ----------
+    session : Session
+        Active database session.
+    user_id : UUID
+        Owner of the transactions; the query is scoped to it.
+    account_ids : Sequence[UUID]
+        The accounts whose transactions to list. An empty sequence returns
+        an empty list without querying.
+
+    Returns
+    -------
+    list[UUID]
+        The matching transaction ids (empty if none).
+    """
+    if not account_ids:
+        return []
+    return list(
+        session.scalars(
+            select(TransactionRow.id).where(
+                TransactionRow.user_id == user_id,
+                TransactionRow.account_id.in_(account_ids),
+            )
+        ).all()
+    )
+
+
+def clear_event_membership_for_transactions(
+    session: Session, *, user_id: UUID, transaction_ids: Sequence[UUID]
+) -> None:
+    """Null out ``event_id`` on a batch of transactions, scoped by ``user_id``.
+
+    The bulk sibling of what :func:`~traccio.db.repositories.events.delete_event`
+    does for one event's members: an event survives its transactions being
+    deleted elsewhere (``services/connections.py``, ADR 0039) — only the
+    grouping reference is cleared, matching the "an event's members survive
+    with ``event_id`` reset to ``None``" rule (``docs/domain.md``). A no-op
+    for a transaction that carries no event. The caller owns the transaction
+    boundary and commits.
+
+    Parameters
+    ----------
+    session : Session
+        Active database session.
+    user_id : UUID
+        Owner of the transactions; the update is scoped to it.
+    transaction_ids : Sequence[UUID]
+        The transactions to clear. An empty sequence is a no-op with no query.
+    """
+    if not transaction_ids:
+        return
+    session.execute(
+        update(TransactionRow)
+        .where(TransactionRow.user_id == user_id, TransactionRow.id.in_(transaction_ids))
+        .values(event_id=None)
+    )
+
+
+def delete_transactions_by_ids(
+    session: Session, *, user_id: UUID, transaction_ids: Sequence[UUID]
+) -> None:
+    """Delete a batch of transactions by id, scoped by ``user_id``.
+
+    Unlike :func:`delete_manual_transaction`, this is not gated on the
+    account being manual or the row being unlinked — it is the bulk step of
+    deleting a whole connection (``services/connections.py``, ADR 0039),
+    where the caller has already removed every transfer, advance, and
+    reimbursement link that would otherwise dangle (or refused the whole
+    operation) before calling this. A no-op for any id that does not match.
+    The caller owns the transaction boundary and commits.
+
+    Parameters
+    ----------
+    session : Session
+        Active database session.
+    user_id : UUID
+        Owner of the transactions; the delete is scoped to it.
+    transaction_ids : Sequence[UUID]
+        The transactions to delete. An empty sequence is a no-op with no
+        query.
+    """
+    if not transaction_ids:
+        return
+    session.execute(
+        delete(TransactionRow).where(
+            TransactionRow.user_id == user_id, TransactionRow.id.in_(transaction_ids)
+        )
+    )
+
+
 def create_manual_transaction(
     session: Session,
     *,

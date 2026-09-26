@@ -261,6 +261,32 @@ class ConnectionsResponse(BaseModel):
     connections: list[ConnectionResponse]
 
 
+class DeletionPreviewResponse(BaseModel):
+    """What deleting a connection would remove (``GET .../deletion-preview``, ADR 0039).
+
+    A direct projection of
+    :class:`~traccio.services.connections.DeletionPreview`, for the client's
+    confirmation dialog before it opts into ``DELETE
+    /connections/{id}?purge=true``.
+
+    Attributes
+    ----------
+    accounts : int
+        How many accounts the connection owns.
+    transactions : int
+        How many transactions those accounts hold, combined.
+    transfers : int
+        How many confirmed transfers have a leg among them.
+    advances : int
+        How many advances are on one of them.
+    """
+
+    accounts: int
+    transactions: int
+    transfers: int
+    advances: int
+
+
 class BackfillLogosResponse(BaseModel):
     """Result of ``POST /connections/backfill-logos``.
 

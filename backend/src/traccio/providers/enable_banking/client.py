@@ -20,6 +20,9 @@ composes this client. The endpoints here:
 - ``GET /accounts/{account_uid}/transactions`` — one page of an account's
   transactions; the provider follows the ``continuation_key`` across pages and
   normalizes each entry into a domain object.
+- ``DELETE /sessions/{session_id}`` — revoke a session; Enable Banking
+  documents this as closing the PSU's bank consent automatically where
+  possible (ADR 0039).
 
 Data safety (``docs/engineering.md``): this module never logs the JWT,
 the credentials, or any response body. ``/auth`` and ``/sessions`` responses
@@ -285,6 +288,33 @@ class EnableBankingClient:
                 extra_headers=extra_headers,
             ),
         )
+
+    def delete_session(self, session_id: str) -> None:
+        """Revoke a stored session (``DELETE /sessions/{session_id}``).
+
+        Unlike every other call here, the response body is not read: Enable
+        Banking's own documentation for this endpoint does not promise one,
+        and there is nothing in it this adapter needs — only that the
+        request succeeded. Using ``_request_json`` (which unconditionally
+        parses the body as JSON) would risk a spurious failure on an empty or
+        non-JSON response to a call that otherwise succeeded.
+
+        Parameters
+        ----------
+        session_id : str
+            The session identifier to revoke (the consent credential).
+        """
+        try:
+            response = self._client.request(
+                "DELETE", f"/sessions/{session_id}", headers=self._auth_header()
+            )
+            response.raise_for_status()
+        except httpx.HTTPStatusError as exc:
+            raise ProviderError(
+                f"Enable Banking API returned status {exc.response.status_code}"
+            ) from exc
+        except httpx.HTTPError as exc:
+            raise ProviderError("Enable Banking API request failed") from exc
 
     def close(self) -> None:
         """Close the underlying HTTP connection pool."""

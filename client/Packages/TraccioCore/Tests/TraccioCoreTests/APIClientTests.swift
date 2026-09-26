@@ -1545,6 +1545,86 @@ struct APIClientTests {
         #expect(try await client.backfillConnectionLogos().updated == 2)
     }
 
+    @Test func connectionDeletionPreviewGetsAndDecodesTheCounts() async throws {
+        let connectionID = UUID()
+        let client = Self.makeClient { request in
+            #expect(request.httpMethod == "GET")
+            #expect(request.url?.path == "/connections/\(connectionID.uuidString)/deletion-preview")
+            let response = HTTPURLResponse(
+                url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil
+            )!
+            let body = #"{"accounts": 2, "transactions": 5, "transfers": 1, "advances": 1}"#
+            return (response, Data(body.utf8))
+        }
+
+        let preview = try await client.connectionDeletionPreview(connectionID: connectionID)
+        #expect(preview.accounts == 2)
+        #expect(preview.transactions == 5)
+        #expect(preview.transfers == 1)
+        #expect(preview.advances == 1)
+    }
+
+    @Test func connectionDeletionPreviewThrowsBadStatusOnUnknownConnection() async {
+        let client = Self.makeClient { request in
+            let response = HTTPURLResponse(
+                url: request.url!, statusCode: 404, httpVersion: nil, headerFields: nil
+            )!
+            return (response, Data(#"{"detail": "unknown connection"}"#.utf8))
+        }
+
+        await #expect {
+            try await client.connectionDeletionPreview(connectionID: UUID())
+        } throws: { error in
+            guard case APIError.badStatus(404) = error else { return false }
+            return true
+        }
+    }
+
+    @Test func deleteConnectionIssuesADeleteWithNoQueryWhenNotPurging() async throws {
+        let connectionID = UUID()
+        let client = Self.makeClient { request in
+            #expect(request.httpMethod == "DELETE")
+            #expect(request.url?.path == "/connections/\(connectionID.uuidString)")
+            #expect(request.url?.query == nil)
+            let response = HTTPURLResponse(
+                url: request.url!, statusCode: 204, httpVersion: nil, headerFields: nil
+            )!
+            return (response, Data())
+        }
+
+        try await client.deleteConnection(connectionID: connectionID, purge: false)
+    }
+
+    @Test func deleteConnectionAppendsThePurgeQueryItemWhenPurging() async throws {
+        let connectionID = UUID()
+        let client = Self.makeClient { request in
+            #expect(request.httpMethod == "DELETE")
+            #expect(request.url?.query == "purge=true")
+            let response = HTTPURLResponse(
+                url: request.url!, statusCode: 204, httpVersion: nil, headerFields: nil
+            )!
+            return (response, Data())
+        }
+
+        try await client.deleteConnection(connectionID: connectionID, purge: true)
+    }
+
+    @Test func deleteConnectionThrowsBadStatusWhenNotEmptyAndNotPurging() async {
+        let client = Self.makeClient { request in
+            let response = HTTPURLResponse(
+                url: request.url!, statusCode: 409, httpVersion: nil, headerFields: nil
+            )!
+            return (response, Data(#"{"detail": "connection_not_empty"}"#.utf8))
+        }
+
+        await #expect {
+            try await client.deleteConnection(connectionID: UUID(), purge: false)
+        } throws: { error in
+            guard case APIError.badStatus(409) = error else { return false }
+            return true
+        }
+    }
+
     @Test func startConnectionPostsTheInstitutionCountryAndLogoAsSnakeCaseJSON() async throws {
         let client = Self.makeClient { request in
             #expect(request.httpMethod == "POST")

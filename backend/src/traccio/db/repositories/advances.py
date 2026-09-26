@@ -1,9 +1,10 @@
 """Advance and reimbursement queries (ADR 0004 / ADR 0012)."""
 
+from collections.abc import Sequence
 from typing import TYPE_CHECKING
 from uuid import UUID
 
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 if TYPE_CHECKING:
@@ -160,6 +161,123 @@ def delete_advance(session: Session, *, user_id: UUID, advance_id: UUID) -> Adva
         session.delete(participant)
     session.delete(row)
     return advance
+
+
+def list_advance_ids_for_transactions(
+    session: Session, *, user_id: UUID, transaction_ids: Sequence[UUID]
+) -> list[UUID]:
+    """Return the ids of every advance whose own transaction is in ``transaction_ids``.
+
+    Scoped by ``user_id``. Feeds ``services/connections.py``'s deletion
+    preview and cascade (ADR 0039): ``advances.transaction_id`` is not
+    nullable, so an advance whose outgoing transaction is being deleted must
+    be deleted whole (with it, its participants and reimbursements —
+    :func:`delete_advances_by_ids`), the same "the parent goes, its children
+    go with it" rule :func:`delete_advance` already applies one at a time.
+
+    Parameters
+    ----------
+    session : Session
+        Active database session.
+    user_id : UUID
+        Owner of the advances; the query is scoped to it.
+    transaction_ids : Sequence[UUID]
+        The transactions to look for. An empty sequence returns an empty
+        list without querying.
+
+    Returns
+    -------
+    list[UUID]
+        The matching advance ids (empty if none).
+    """
+    if not transaction_ids:
+        return []
+    return list(
+        session.scalars(
+            select(AdvanceRow.id).where(
+                AdvanceRow.user_id == user_id,
+                AdvanceRow.transaction_id.in_(transaction_ids),
+            )
+        ).all()
+    )
+
+
+def delete_advances_by_ids(session: Session, *, user_id: UUID, advance_ids: Sequence[UUID]) -> None:
+    """Delete a batch of advances, their participants, and their reimbursements.
+
+    Scoped by ``user_id``. The bulk sibling of :func:`delete_advance` — same
+    "the advance's children die with it" rule, applied to a whole set at
+    once for the connection-deletion cascade (``services/connections.py``,
+    ADR 0039) rather than one advance at a time. A no-op for any id that does
+    not match. The caller owns the transaction boundary and commits.
+
+    Parameters
+    ----------
+    session : Session
+        Active database session.
+    user_id : UUID
+        Owner of the advances; every delete is scoped to it.
+    advance_ids : Sequence[UUID]
+        The advances to delete. An empty sequence is a no-op with no query.
+    """
+    if not advance_ids:
+        return
+    session.execute(
+        delete(ReimbursementRow).where(
+            ReimbursementRow.user_id == user_id, ReimbursementRow.advance_id.in_(advance_ids)
+        )
+    )
+    session.execute(
+        delete(AdvanceParticipantRow).where(
+            AdvanceParticipantRow.user_id == user_id,
+            AdvanceParticipantRow.advance_id.in_(advance_ids),
+        )
+    )
+    session.execute(
+        delete(AdvanceRow).where(AdvanceRow.user_id == user_id, AdvanceRow.id.in_(advance_ids))
+    )
+
+
+def clear_reimbursement_transaction_links(
+    session: Session, *, user_id: UUID, transaction_ids: Sequence[UUID]
+) -> None:
+    """Null out ``transaction_id`` on reimbursements that point at ``transaction_ids``.
+
+    Scoped by ``user_id``. Handles the one case :func:`delete_advances_by_ids`
+    does not: a reimbursement whose *own* linked transaction is being deleted
+    but whose *advance* is not (the advance's outgoing transaction lives on a
+    different, unrelated account) — deleting the whole reimbursement would
+    silently erase money the user recorded as paid back, so this instead
+    degrades it to a manual cash entry (``transaction_id IS NULL``, the same
+    shape :class:`~traccio.db.models.advances.ReimbursementRow` already
+    supports), matching the "financial data is never cascade-deleted" stance
+    (``409 account_not_empty`` / ``409 category_in_use``). Called *after*
+    :func:`delete_advances_by_ids` in the connection-deletion cascade
+    (``services/connections.py``, ADR 0039), so a reimbursement whose advance
+    was itself just deleted is already gone and this is a no-op for it. A
+    no-op for a reimbursement with no transaction link. The caller owns the
+    transaction boundary and commits.
+
+    Parameters
+    ----------
+    session : Session
+        Active database session.
+    user_id : UUID
+        Owner of the reimbursements; the update is scoped to it.
+    transaction_ids : Sequence[UUID]
+        The transactions being deleted. An empty sequence is a no-op with no
+        query.
+    """
+    if not transaction_ids:
+        return
+    session.execute(
+        update(ReimbursementRow)
+        .where(
+            ReimbursementRow.user_id == user_id,
+            ReimbursementRow.transaction_id.in_(transaction_ids),
+        )
+        .values(transaction_id=None)
+    )
 
 
 def advance_exists_for_transaction(

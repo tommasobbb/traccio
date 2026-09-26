@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 if TYPE_CHECKING:
@@ -138,6 +138,29 @@ def oldest_recent_sync_run_started_at(
             SyncRunRow.outcome.in_(_BUDGET_COUNTED_OUTCOMES),
         )
     ).one()
+
+
+def delete_sync_runs_for_connection(session: Session, *, connection_id: UUID) -> None:
+    """Delete every recorded run for one connection, ahead of the connection itself.
+
+    Not scoped by ``user_id``, for the same reason as
+    :func:`count_recent_sync_runs`: ``connection_id`` already scopes to one
+    user, and the caller (``services/connections.py``, ADR 0039) already
+    holds a connection it fetched user-scoped. ``connection_id`` is a
+    non-nullable foreign key, so this must run before the connection row is
+    dropped — this is operational telemetry, not financial data, so it is
+    deleted outright rather than orphaned or preserved. A no-op if the
+    connection has no recorded runs. The caller owns the transaction
+    boundary and commits.
+
+    Parameters
+    ----------
+    session : Session
+        Active database session.
+    connection_id : UUID
+        The connection whose runs to delete.
+    """
+    session.execute(delete(SyncRunRow).where(SyncRunRow.connection_id == connection_id))
 
 
 def list_sync_runs(

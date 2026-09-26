@@ -10,6 +10,12 @@ extension FakeAPIClient {
         let logo: String?
     }
 
+    /// A recorded `deleteConnection(connectionID:purge:)` call.
+    struct RecordedDeleteConnection: Equatable {
+        let id: UUID
+        let purge: Bool
+    }
+
     func setConnectionsToReturn(_ connections: [ConnectionResponse]) {
         connectionsToReturn = connections
     }
@@ -20,6 +26,18 @@ extension FakeAPIClient {
 
     func setBackfillConnectionLogosError(_ error: Error) {
         backfillConnectionLogosError = error
+    }
+
+    func setDeletionPreviewResult(_ result: DeletionPreviewResponse) {
+        deletionPreviewToReturn = result
+    }
+
+    func setDeletionPreviewError(_ error: Error) {
+        deletionPreviewError = error
+    }
+
+    func setDeleteConnectionError(_ error: Error) {
+        deleteConnectionError = error
     }
 
     func setInstitutions(_ institutions: [InstitutionResponse]) {
@@ -71,5 +89,15 @@ extension FakeAPIClient {
         backfillConnectionLogosCallCount += 1
         if let backfillConnectionLogosError { throw backfillConnectionLogosError }
         return backfillConnectionLogosToReturn
+    }
+
+    func connectionDeletionPreview(connectionID: UUID) async throws -> DeletionPreviewResponse {
+        if let deletionPreviewError { throw deletionPreviewError }
+        return deletionPreviewToReturn
+    }
+
+    func deleteConnection(connectionID: UUID, purge: Bool) async throws {
+        deletedConnections.append(RecordedDeleteConnection(id: connectionID, purge: purge))
+        if let deleteConnectionError { throw deleteConnectionError }
     }
 }

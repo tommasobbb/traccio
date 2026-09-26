@@ -1,5 +1,6 @@
 """Account queries: sync upserts, manual accounts, aliases, appearance, listing."""
 
+from collections.abc import Sequence
 from typing import TYPE_CHECKING
 from uuid import UUID
 
@@ -194,6 +195,63 @@ def set_account_appearance(
         update(AccountRow)
         .where(AccountRow.id == account_id, AccountRow.user_id == user_id)
         .values(color=color, icon=icon)
+    )
+
+
+def list_accounts_for_connection(
+    session: Session, *, user_id: UUID, connection_id: UUID
+) -> list[Account]:
+    """Return one connection's accounts, scoped by ``user_id``.
+
+    Feeds ``services/connections.py``'s deletion preview and cascade: the
+    full set of accounts a connection owns, before deciding whether they
+    (and their movements) may be removed.
+
+    Parameters
+    ----------
+    session : Session
+        Active database session.
+    user_id : UUID
+        Owner of the connection; the query is scoped to it.
+    connection_id : UUID
+        The connection whose accounts to return.
+
+    Returns
+    -------
+    list[Account]
+        The connection's accounts (empty if none), in no particular order.
+    """
+    rows = session.scalars(
+        select(AccountRow).where(
+            AccountRow.user_id == user_id, AccountRow.connection_id == connection_id
+        )
+    ).all()
+    return [row_to_account(row) for row in rows]
+
+
+def delete_accounts_by_ids(session: Session, *, user_id: UUID, account_ids: Sequence[UUID]) -> None:
+    """Delete a batch of accounts by id, scoped by ``user_id``.
+
+    Unlike :func:`delete_manual_account`, this is not gated on the account
+    being manual or empty — it is the bulk step of deleting a whole
+    connection (``services/connections.py``, ADR 0039), where the caller has
+    already emptied every one of these accounts of its transactions (or
+    refused the whole operation) before calling this. A no-op for any id that
+    does not match. The caller owns the transaction boundary and commits.
+
+    Parameters
+    ----------
+    session : Session
+        Active database session.
+    user_id : UUID
+        Owner of the accounts; the delete is scoped to it.
+    account_ids : Sequence[UUID]
+        The accounts to delete. An empty sequence is a no-op with no query.
+    """
+    if not account_ids:
+        return
+    session.execute(
+        delete(AccountRow).where(AccountRow.user_id == user_id, AccountRow.id.in_(account_ids))
     )
 
 

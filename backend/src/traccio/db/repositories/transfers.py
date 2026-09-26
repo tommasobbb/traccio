@@ -1,10 +1,11 @@
 """Transfer queries: confirmed transfers and dismissals (ADR 0022)."""
 
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 if TYPE_CHECKING:
@@ -135,6 +136,136 @@ def transfer_exists_for_transaction(
         )
     ).first()
     return row is not None
+
+
+def list_transfer_ids_for_transactions(
+    session: Session, *, user_id: UUID, transaction_ids: Sequence[UUID]
+) -> list[UUID]:
+    """Return the ids of every transfer with a leg in ``transaction_ids``.
+
+    Scoped by ``user_id``. Feeds ``services/connections.py``'s deletion
+    preview and cascade (ADR 0039): a transfer is not nullable on either leg
+    (unlike an event's membership), so a transaction being deleted takes its
+    transfer with it rather than leaving a dangling reference.
+
+    Parameters
+    ----------
+    session : Session
+        Active database session.
+    user_id : UUID
+        Owner of the transfers; the query is scoped to it.
+    transaction_ids : Sequence[UUID]
+        The transactions to look for on either leg. An empty sequence
+        returns an empty list without querying.
+
+    Returns
+    -------
+    list[UUID]
+        The matching transfer ids (empty if none).
+    """
+    if not transaction_ids:
+        return []
+    return list(
+        session.scalars(
+            select(TransferRow.id).where(
+                TransferRow.user_id == user_id,
+                (TransferRow.outgoing_transaction_id.in_(transaction_ids))
+                | (TransferRow.incoming_transaction_id.in_(transaction_ids)),
+            )
+        ).all()
+    )
+
+
+def delete_transfers_by_ids(
+    session: Session, *, user_id: UUID, transfer_ids: Sequence[UUID]
+) -> None:
+    """Delete a batch of transfers by id, scoped by ``user_id``.
+
+    Unlike :func:`delete_transfer`, this does not return the deleted rows for
+    the caller to revert each leg's ``role`` — the bulk cascade
+    (``services/connections.py``, ADR 0039) deletes the legs themselves right
+    after, so there is no ``role`` left to revert. A no-op for any id that
+    does not match. The caller owns the transaction boundary and commits.
+
+    Parameters
+    ----------
+    session : Session
+        Active database session.
+    user_id : UUID
+        Owner of the transfers; the delete is scoped to it.
+    transfer_ids : Sequence[UUID]
+        The transfers to delete. An empty sequence is a no-op with no query.
+    """
+    if not transfer_ids:
+        return
+    session.execute(
+        delete(TransferRow).where(TransferRow.user_id == user_id, TransferRow.id.in_(transfer_ids))
+    )
+
+
+def list_transfer_dismissal_ids_for_transactions(
+    session: Session, *, user_id: UUID, transaction_ids: Sequence[UUID]
+) -> list[UUID]:
+    """Return the ids of every dismissal with a side in ``transaction_ids``.
+
+    Scoped by ``user_id``. The dismissal-table sibling of
+    :func:`list_transfer_ids_for_transactions`, for the same cascade
+    (``services/connections.py``, ADR 0039): a dismissal's two sides are not
+    nullable either.
+
+    Parameters
+    ----------
+    session : Session
+        Active database session.
+    user_id : UUID
+        Owner of the dismissals; the query is scoped to it.
+    transaction_ids : Sequence[UUID]
+        The transactions to look for on either side. An empty sequence
+        returns an empty list without querying.
+
+    Returns
+    -------
+    list[UUID]
+        The matching dismissal ids (empty if none).
+    """
+    if not transaction_ids:
+        return []
+    return list(
+        session.scalars(
+            select(TransferDismissalRow.id).where(
+                TransferDismissalRow.user_id == user_id,
+                (TransferDismissalRow.transaction_id_a.in_(transaction_ids))
+                | (TransferDismissalRow.transaction_id_b.in_(transaction_ids)),
+            )
+        ).all()
+    )
+
+
+def delete_transfer_dismissals_by_ids(
+    session: Session, *, user_id: UUID, dismissal_ids: Sequence[UUID]
+) -> None:
+    """Delete a batch of transfer dismissals by id, scoped by ``user_id``.
+
+    A no-op for any id that does not match. The caller owns the transaction
+    boundary and commits.
+
+    Parameters
+    ----------
+    session : Session
+        Active database session.
+    user_id : UUID
+        Owner of the dismissals; the delete is scoped to it.
+    dismissal_ids : Sequence[UUID]
+        The dismissals to delete. An empty sequence is a no-op with no
+        query.
+    """
+    if not dismissal_ids:
+        return
+    session.execute(
+        delete(TransferDismissalRow).where(
+            TransferDismissalRow.user_id == user_id, TransferDismissalRow.id.in_(dismissal_ids)
+        )
+    )
 
 
 def create_transfer_dismissal(

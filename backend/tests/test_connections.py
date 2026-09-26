@@ -22,10 +22,40 @@ from traccio.api.deps import get_bank_provider, get_token_cipher_dep
 from traccio.api.main import create_app
 from traccio.core.config import get_settings
 from traccio.core.crypto import TokenCipher
-from traccio.db.models import AccountRow, ConnectionRow, TransactionRow
+from traccio.db.models import (
+    AccountRow,
+    AdvanceParticipantRow,
+    AdvanceRow,
+    ConnectionRow,
+    EventRow,
+    ReimbursementRow,
+    SyncRunRow,
+    TransactionRow,
+    TransferRow,
+)
+from traccio.db.repositories import (
+    assign_transaction_to_event,
+    create_advance,
+    create_event,
+    create_manual_account,
+    create_manual_transaction,
+    create_reimbursement,
+    create_transfer,
+    record_sync_run,
+    set_transaction_role,
+)
 from traccio.db.session import get_session
 from traccio.domain import Account, Transaction
-from traccio.domain.enums import AccountKind, ConnectionStatus, KeyStrategy, TransactionStatus
+from traccio.domain.enums import (
+    AccountKind,
+    ConnectionStatus,
+    KeyStrategy,
+    SyncRunOutcome,
+    SyncTrigger,
+    TransactionRole,
+    TransactionStatus,
+)
+from traccio.domain.models import Advance, Event, Participant, Reimbursement, SyncRun, Transfer
 from traccio.domain.money import Money
 from traccio.providers.base import (
     AuthorizationResult,
@@ -76,10 +106,17 @@ class FakeProvider(BankProvider):
         When ``True``, ``list_institutions`` raises :class:`ProviderError`
         instead of returning :data:`_INSTITUTIONS` — exercises the
         endpoint's ``502`` path.
+    revoke_error : bool, optional
+        When ``True``, ``revoke_authorization`` raises :class:`ProviderError`
+        — exercises the "revocation is best-effort" path of
+        ``DELETE /connections/{id}`` (ADR 0039): the local deletion must
+        still succeed.
     """
 
-    def __init__(self, *, institutions_error: bool = False) -> None:
+    def __init__(self, *, institutions_error: bool = False, revoke_error: bool = False) -> None:
         self.institutions_error = institutions_error
+        self.revoke_error = revoke_error
+        self.revoked_credentials: list[str] = []
 
     @property
     def name(self) -> str:
@@ -105,6 +142,11 @@ class FakeProvider(BankProvider):
         return AuthorizationResult(
             credentials=_SESSION_ID, status=ConnectionStatus.ACTIVE, expires_at=_EXPIRES_AT
         )
+
+    def revoke_authorization(self, *, credentials: str) -> None:
+        self.revoked_credentials.append(credentials)
+        if self.revoke_error:
+            raise ProviderError("revocation failed")
 
     def list_accounts(self, *, credentials: str, context: SyncContext) -> list[ProviderAccount]:
         # The endpoint must have decrypted the stored credential before calling us.
@@ -169,6 +211,36 @@ def _accounts(engine: Engine) -> list[AccountRow]:
 def _transactions(engine: Engine) -> list[TransactionRow]:
     with Session(engine) as session:
         return list(session.scalars(select(TransactionRow)).all())
+
+
+def _transfers(engine: Engine) -> list[TransferRow]:
+    with Session(engine) as session:
+        return list(session.scalars(select(TransferRow)).all())
+
+
+def _advances(engine: Engine) -> list[AdvanceRow]:
+    with Session(engine) as session:
+        return list(session.scalars(select(AdvanceRow)).all())
+
+
+def _advance_participants(engine: Engine) -> list[AdvanceParticipantRow]:
+    with Session(engine) as session:
+        return list(session.scalars(select(AdvanceParticipantRow)).all())
+
+
+def _reimbursements(engine: Engine) -> list[ReimbursementRow]:
+    with Session(engine) as session:
+        return list(session.scalars(select(ReimbursementRow)).all())
+
+
+def _events(engine: Engine) -> list[EventRow]:
+    with Session(engine) as session:
+        return list(session.scalars(select(EventRow)).all())
+
+
+def _sync_runs(engine: Engine) -> list[SyncRunRow]:
+    with Session(engine) as session:
+        return list(session.scalars(select(SyncRunRow)).all())
 
 
 def _activate_a_connection(client: TestClient) -> str:
@@ -730,3 +802,285 @@ def test_backfill_logos_excludes_other_users() -> None:
 
     assert client.post("/connections/backfill-logos").json() == {"updated": 0}
     assert _connection(engine, stranger_connection).institution_logo is None
+
+
+# --- DELETE /connections/{id} and its deletion-preview (ADR 0039) ---------
+
+
+def test_deletion_preview_of_an_empty_connection_is_all_zeroes() -> None:
+    """A connection whose bank exposed no accounts (e.g. a securities-only
+    account, out of PSD2 scope) previews as empty, never synced."""
+    engine = _sqlite_engine()
+    client = _client(engine, TokenCipher(Fernet.generate_key().decode()))
+    connection_id = _activate_a_connection(client)
+
+    response = client.get(f"/connections/{connection_id}/deletion-preview")
+
+    assert response.status_code == 200
+    assert response.json() == {"accounts": 0, "transactions": 0, "transfers": 0, "advances": 0}
+
+
+def test_deletion_preview_counts_synced_accounts_and_transactions() -> None:
+    engine = _sqlite_engine()
+    client = _client(engine, TokenCipher(Fernet.generate_key().decode()))
+    connection_id = _activate_a_connection(client)
+    client.post(f"/connections/{connection_id}/sync")
+
+    response = client.get(f"/connections/{connection_id}/deletion-preview")
+
+    assert response.status_code == 200
+    assert response.json() == {"accounts": 2, "transactions": 2, "transfers": 0, "advances": 0}
+
+
+def test_deletion_preview_unknown_connection_is_not_found() -> None:
+    engine = _sqlite_engine()
+    client = _client(engine, TokenCipher(Fernet.generate_key().decode()))
+
+    response = client.get(f"/connections/{uuid4()}/deletion-preview")
+
+    assert response.status_code == 404
+
+
+def test_delete_an_empty_connection_succeeds_without_purge() -> None:
+    """The Fineco case: a connection with zero accounts under it (the bank
+    exposed nothing) is deleted outright, with no ``purge`` needed."""
+    engine = _sqlite_engine()
+    client = _client(engine, TokenCipher(Fernet.generate_key().decode()))
+    connection_id = _activate_a_connection(client)
+
+    response = client.delete(f"/connections/{connection_id}")
+
+    assert response.status_code == 204
+    assert _connections(engine) == []
+
+
+def test_delete_a_connection_with_transactions_is_refused_without_purge() -> None:
+    engine = _sqlite_engine()
+    client = _client(engine, TokenCipher(Fernet.generate_key().decode()))
+    connection_id = _activate_a_connection(client)
+    client.post(f"/connections/{connection_id}/sync")
+
+    response = client.delete(f"/connections/{connection_id}")
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == "connection_not_empty"
+    # Nothing was touched.
+    assert len(_connections(engine)) == 1
+    assert len(_accounts(engine)) == 2
+    assert len(_transactions(engine)) == 2
+
+
+def test_delete_connection_unknown_is_not_found() -> None:
+    engine = _sqlite_engine()
+    client = _client(engine, TokenCipher(Fernet.generate_key().decode()))
+
+    response = client.delete(f"/connections/{uuid4()}")
+
+    assert response.status_code == 404
+
+
+def test_delete_connection_excludes_another_users_connection() -> None:
+    engine = _sqlite_engine()
+    stranger_connection = _seed_connection(
+        engine, user_id=uuid4(), institution_name="STRANGER BANK", country="IT"
+    )
+    client = _client(engine, TokenCipher(Fernet.generate_key().decode()))
+
+    response = client.delete(f"/connections/{stranger_connection}")
+
+    assert response.status_code == 404
+    assert len(_connections(engine)) == 1
+
+
+def test_delete_connection_revokes_the_provider_consent() -> None:
+    engine = _sqlite_engine()
+    provider = FakeProvider()
+    client = _client(engine, TokenCipher(Fernet.generate_key().decode()), provider=provider)
+    connection_id = _activate_a_connection(client)
+
+    response = client.delete(f"/connections/{connection_id}")
+
+    assert response.status_code == 204
+    assert provider.revoked_credentials == [_SESSION_ID]
+
+
+def test_delete_connection_succeeds_even_when_the_provider_revocation_fails() -> None:
+    """Revocation is best-effort (ADR 0039): a bank the request cannot reach
+    must never block the local deletion."""
+    engine = _sqlite_engine()
+    provider = FakeProvider(revoke_error=True)
+    client = _client(engine, TokenCipher(Fernet.generate_key().decode()), provider=provider)
+    connection_id = _activate_a_connection(client)
+
+    response = client.delete(f"/connections/{connection_id}")
+
+    assert response.status_code == 204
+    assert _connections(engine) == []
+    # The attempt was made, it just failed.
+    assert provider.revoked_credentials == [_SESSION_ID]
+
+
+def test_delete_connection_with_purge_cascades_through_every_linked_row() -> None:
+    """Purging a connection with real history removes its accounts and
+    transactions and everything a transaction is not nullable on (transfers,
+    the advance whose own transaction is here — with its participant and
+    reimbursement), clears an event's membership without deleting the event,
+    and drops the connection's sync-run history."""
+    engine = _sqlite_engine()
+    client = _client(engine, TokenCipher(Fernet.generate_key().decode()))
+    connection_id = _activate_a_connection(client)
+    client.post(f"/connections/{connection_id}/sync")
+
+    accounts = {a.identification_hash: a for a in _accounts(engine)}
+    tx_by_account = {t.account_id: t for t in _transactions(engine)}
+    tx_current = tx_by_account[accounts["HASH-CURR-01"].id]
+    tx_card = tx_by_account[accounts["HASH-CARD-01"].id]
+    user_id = get_settings().dev_user_id
+
+    with Session(engine) as session:
+        create_transfer(
+            session,
+            transfer=Transfer(
+                user_id=user_id,
+                outgoing_transaction_id=tx_current.id,
+                incoming_transaction_id=tx_card.id,
+            ),
+        )
+        set_transaction_role(
+            session, user_id=user_id, transaction_id=tx_current.id, role=TransactionRole.TRANSFER
+        )
+        set_transaction_role(
+            session, user_id=user_id, transaction_id=tx_card.id, role=TransactionRole.TRANSFER
+        )
+        advance = create_advance(
+            session,
+            advance=Advance(
+                user_id=user_id,
+                transaction_id=tx_current.id,
+                own_share=Money(amount=500, currency="EUR"),
+                participants=[
+                    Participant(
+                        name="TEST PARTICIPANT 01",
+                        expected_amount=Money(amount=500, currency="EUR"),
+                    )
+                ],
+            ),
+        )
+        create_reimbursement(
+            session,
+            reimbursement=Reimbursement(
+                user_id=user_id,
+                advance_id=advance.id,
+                amount=Money(amount=500, currency="EUR"),
+                transaction_id=tx_card.id,
+            ),
+        )
+        event = create_event(session, event=Event(user_id=user_id, name="TEST EVENT 01"))
+        assign_transaction_to_event(
+            session, user_id=user_id, event_id=event.id, transaction_id=tx_current.id
+        )
+        assign_transaction_to_event(
+            session, user_id=user_id, event_id=event.id, transaction_id=tx_card.id
+        )
+        record_sync_run(
+            session,
+            sync_run=SyncRun(
+                user_id=user_id,
+                connection_id=UUID(connection_id),
+                trigger=SyncTrigger.USER_PRESENT,
+                outcome=SyncRunOutcome.SUCCESS,
+                accounts_synced=2,
+                transactions_synced=2,
+            ),
+        )
+        session.commit()
+
+    preview = client.get(f"/connections/{connection_id}/deletion-preview")
+    assert preview.json() == {"accounts": 2, "transactions": 2, "transfers": 1, "advances": 1}
+
+    response = client.delete(f"/connections/{connection_id}", params={"purge": "true"})
+
+    assert response.status_code == 204
+    assert _connections(engine) == []
+    assert _accounts(engine) == []
+    assert _transactions(engine) == []
+    assert _transfers(engine) == []
+    assert _advances(engine) == []
+    assert _advance_participants(engine) == []
+    assert _reimbursements(engine) == []
+    assert _sync_runs(engine) == []
+    # The event survives — only the grouping is removed, per docs/domain.md.
+    events = _events(engine)
+    assert len(events) == 1
+    assert events[0].id == event.id
+
+
+def test_delete_connection_purge_preserves_a_reimbursement_whose_advance_is_elsewhere() -> None:
+    """A reimbursement's own transaction link can point at the connection being
+    purged even though its advance lives on an unrelated (manual) account —
+    the advance is untouched, but the reimbursement degrades to a manual cash
+    entry rather than being deleted with the connection's data."""
+    engine = _sqlite_engine()
+    client = _client(engine, TokenCipher(Fernet.generate_key().decode()))
+    connection_id = _activate_a_connection(client)
+    client.post(f"/connections/{connection_id}/sync")
+    user_id = get_settings().dev_user_id
+    tx_in_connection = _transactions(engine)[0]
+
+    with Session(engine) as session:
+        manual_account = create_manual_account(
+            session,
+            account=Account(
+                user_id=user_id, kind=AccountKind.CASH, currency="EUR", alias="Contanti"
+            ),
+        )
+        manual_tx = create_manual_transaction(
+            session,
+            transaction=Transaction(
+                user_id=user_id,
+                account_id=manual_account.id,
+                money=Money(amount=-2000, currency="EUR"),
+                description="TEST ADVANCE SOURCE",
+                status=TransactionStatus.BOOKED,
+                stable_key=str(uuid4()),
+                key_strategy=KeyStrategy.MANUAL,
+            ),
+            confirmed_category_id=None,
+        )
+        advance = create_advance(
+            session,
+            advance=Advance(
+                user_id=user_id,
+                transaction_id=manual_tx.id,
+                own_share=Money(amount=1000, currency="EUR"),
+            ),
+        )
+        reimbursement = create_reimbursement(
+            session,
+            reimbursement=Reimbursement(
+                user_id=user_id,
+                advance_id=advance.id,
+                amount=Money(amount=1000, currency="EUR"),
+                transaction_id=tx_in_connection.id,
+            ),
+        )
+        session.commit()
+
+    response = client.delete(f"/connections/{connection_id}", params={"purge": "true"})
+
+    assert response.status_code == 204
+    assert _connections(engine) == []
+    accounts_left = _accounts(engine)
+    assert len(accounts_left) == 1
+    assert accounts_left[0].id == manual_account.id
+
+    advances_left = _advances(engine)
+    assert len(advances_left) == 1
+    assert advances_left[0].id == advance.id
+    assert advances_left[0].transaction_id == manual_tx.id  # untouched
+
+    reimbursements_left = _reimbursements(engine)
+    assert len(reimbursements_left) == 1
+    assert reimbursements_left[0].id == reimbursement.id
+    # Degraded to a manual cash entry, not deleted.
+    assert reimbursements_left[0].transaction_id is None

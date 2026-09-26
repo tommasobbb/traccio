@@ -235,7 +235,12 @@ public struct APIClient: Sendable {
     /// ----------
     /// path:
     ///     Endpoint path, relative to `baseURL`, with no leading slash.
-    func delete(_ path: String) async throws {
-        _ = try await send(path, method: "DELETE")
+    /// query:
+    ///     Query items to append; an empty array (the default) produces a URL
+    ///     with no `?` at all — `deleteAccount(id:)`'s plain call keeps
+    ///     working unchanged. `deleteConnection(id:purge:)` is the first
+    ///     caller to pass one (`?purge=true`).
+    func delete(_ path: String, query: [URLQueryItem] = []) async throws {
+        _ = try await send(path, method: "DELETE", query: query)
     }
 }

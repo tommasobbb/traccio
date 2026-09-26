@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 from uuid import UUID
 
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 if TYPE_CHECKING:
@@ -292,6 +292,32 @@ def list_connections_without_logo(session: Session, user_id: UUID) -> list[Conne
         .order_by(ConnectionRow.created_at)
     ).all()
     return [row_to_connection(row) for row in rows]
+
+
+def delete_connection_row(session: Session, *, user_id: UUID, connection_id: UUID) -> None:
+    """Delete a connection row, scoped by ``user_id``.
+
+    A no-op if no row matches. The caller (``services/connections.py``, ADR
+    0039) has already emptied the connection of its accounts, transactions,
+    and everything that referenced them — including the ``sync_runs`` rows
+    that hold a non-nullable foreign key to this one — and has already
+    attempted to revoke the provider consent; this function only issues the
+    final ``DELETE``. The caller owns the transaction boundary and commits.
+
+    Parameters
+    ----------
+    session : Session
+        Active database session.
+    user_id : UUID
+        Owner of the connection; the delete is scoped to it.
+    connection_id : UUID
+        The connection to delete.
+    """
+    session.execute(
+        delete(ConnectionRow).where(
+            ConnectionRow.id == connection_id, ConnectionRow.user_id == user_id
+        )
+    )
 
 
 def set_connection_logo(

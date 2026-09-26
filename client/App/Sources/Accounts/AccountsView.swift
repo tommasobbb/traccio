@@ -120,6 +120,20 @@ struct AccountsView: View {
             )
             .task { await model.loadInstitutions(country: Self.institutionCountry) }
         }
+        .confirmationDialog(
+            disconnectDialogTitle,
+            isPresented: Binding(
+                get: { model.pendingDisconnect != nil },
+                set: { isPresented in if !isPresented { model.cancelDisconnect() } }
+            ),
+            titleVisibility: .visible
+        ) {
+            disconnectDialogButtons
+        } message: {
+            if let pending = model.pendingDisconnect {
+                Text(disconnectDialogMessage(pending))
+            }
+        }
     }
 
     /// The only country institutions are offered in — Italian-only is a
@@ -166,6 +180,51 @@ struct AccountsView: View {
         guard let url = await model.startConnection(institution) else { return }
         isPickingInstitution = false
         openURL(url)
+    }
+
+    /// `.confirmationDialog`'s title needs a plain (non-optional) `String`
+    /// even though it is only ever shown while `pendingDisconnect` is set —
+    /// SwiftUI reads it once at presentation, so the empty fallback is never
+    /// actually seen.
+    private var disconnectDialogTitle: String {
+        guard let pending = model.pendingDisconnect else { return "" }
+        return "Scollegare \(pending.institutionName)?"
+    }
+
+    /// The dialog's message differs by what disconnecting would actually
+    /// cost: a connection with no movement (the common case — a bank the
+    /// user picked by mistake, or one that turned out to expose nothing over
+    /// PSD2) reads as a plain confirmation; one with real history spells out
+    /// exactly what goes with it, since `purge: true` is irreversible
+    /// (ADR 0039).
+    private func disconnectDialogMessage(_ pending: AccountsViewModel.PendingDisconnect) -> String {
+        let preview = pending.preview
+        guard preview.transactions > 0 else {
+            return "Il conto verrà rimosso da Traccio."
+        }
+        let accountWord = preview.accounts == 1 ? "conto" : "conti"
+        let transactionWord = preview.transactions == 1 ? "movimento" : "movimenti"
+        var message =
+            "Verranno eliminati \(preview.accounts) \(accountWord) e \(preview.transactions) \(transactionWord)"
+        if preview.transfers > 0 || preview.advances > 0 {
+            message += ", inclusi i trasferimenti e gli anticipi collegati"
+        }
+        message += ". L'operazione non è reversibile."
+        return message
+    }
+
+    @ViewBuilder
+    private var disconnectDialogButtons: some View {
+        if let pending = model.pendingDisconnect {
+            let isPurging = pending.preview.transactions > 0
+            Button(isPurging ? "Scollega ed elimina tutto" : "Scollega", role: .destructive) {
+                Task { await model.confirmDisconnect(purge: isPurging) }
+            }
+            .disabled(model.disconnecting.contains(pending.connectionID))
+            Button("Annulla", role: .cancel) {
+                model.cancelDisconnect()
+            }
+        }
     }
 
     private var accountFailureMessage: String {
@@ -249,6 +308,8 @@ struct AccountsView: View {
         switch failure {
         case .consentExpired:
             return "Sincronizzazione non riuscita: il consenso è scaduto. Rinnova per continuare."
+        case .connectionNotEmpty:
+            return "Il conto contiene ancora movimenti. Riprova per eliminarli insieme alla connessione."
         case .generic:
             return "Non è stato possibile completare l'operazione. Riprova."
         }
@@ -322,6 +383,7 @@ struct AccountsView: View {
             }
             Spacer()
             syncButton(connection)
+            disconnectMenu(connection)
         }
     }
 
@@ -378,6 +440,7 @@ struct AccountsView: View {
             .accessibilityLabel("\(title) — modifica conto")
 
             syncButton(connection)
+            disconnectMenu(connection)
         }
     }
 
@@ -429,6 +492,29 @@ struct AccountsView: View {
             isLoading: model.syncing.contains(connection.id),
             action: { Task { await model.sync(connectionID: connection.id) } }
         )
+    }
+
+    /// The one destructive action a connection offers (ADR 0039): tapping it
+    /// loads the deletion preview and stages `.confirmationDialog` — nothing
+    /// is deleted from here directly. `IconButtonLabel` (not `IconButton`,
+    /// which wraps a `Button`) is what lets this wear the same circular
+    /// chrome as `syncButton` while being a `Menu`'s label instead —
+    /// `RuleRow`'s overflow menu is the existing precedent.
+    private func disconnectMenu(_ connection: ConnectionResponse) -> some View {
+        Menu {
+            Button(role: .destructive) {
+                Task {
+                    await model.requestDisconnect(
+                        connectionID: connection.id, institutionName: connection.institutionName
+                    )
+                }
+            } label: {
+                Label("Scollega", systemImage: "xmark.circle")
+            }
+        } label: {
+            IconButtonLabel(systemImage: "ellipsis")
+        }
+        .accessibilityLabel("Altre azioni per \(connection.institutionName)")
     }
 
     private func statusDotColor(for state: ConsentState) -> Color {

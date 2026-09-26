@@ -41,6 +41,7 @@ class FakeBankProvider(BankProvider):
 
     def __init__(self) -> None:
         self.last_context: SyncContext | None = None
+        self.revoked_credentials: list[str] = []
 
     @property
     def name(self) -> str:
@@ -77,6 +78,9 @@ class FakeBankProvider(BankProvider):
 
     def list_institutions(self, *, country: str) -> list[Institution]:
         return [Institution(name="TEST BANK 01", country=country)]
+
+    def revoke_authorization(self, *, credentials: str) -> None:
+        self.revoked_credentials.append(credentials)
 
     def fetch_transactions(
         self,
@@ -182,6 +186,15 @@ def test_sync_context_is_threaded_to_the_adapter() -> None:
 
     assert provider.last_context is not None
     assert provider.last_context.psu_present is False
+
+
+def test_revoke_authorization_is_called_with_the_decrypted_credentials() -> None:
+    """A concrete adapter can revoke a consent it was given (ADR 0039)."""
+    provider = FakeBankProvider()
+
+    provider.revoke_authorization(credentials=_SECRET)
+
+    assert provider.revoked_credentials == [_SECRET]
 
 
 def test_secret_fields_are_absent_from_repr() -> None:

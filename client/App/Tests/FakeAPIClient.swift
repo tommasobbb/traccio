@@ -130,6 +130,12 @@ actor FakeAPIClient: APIClientProtocol {
     var backfillConnectionLogosToReturn = BackfillLogosResponse(updated: 0)
     var backfillConnectionLogosError: Error?
     var backfillConnectionLogosCallCount = 0
+    var deletionPreviewToReturn = DeletionPreviewResponse(
+        accounts: 0, transactions: 0, transfers: 0, advances: 0
+    )
+    var deletionPreviewError: Error?
+    var deleteConnectionError: Error?
+    var deletedConnections: [RecordedDeleteConnection] = []
     var transferSuggestionsToReturn: [TransferSuggestionResponse] = []
     var transferSuggestionsError: Error?
     var transferSuggestionsFetchCount = 0

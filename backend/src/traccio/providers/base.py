@@ -196,7 +196,7 @@ class SyncContext(BaseModel):
 class BankProvider(ABC):
     """Interface every bank adapter implements.
 
-    Concrete adapters live alongside this module (one per provider). The five
+    Concrete adapters live alongside this module (one per provider). The six
     operations below are the only surface the layers above ``providers/`` see;
     they exchange the provider-agnostic DTOs in this module and the domain
     entities, never provider-shaped payloads. See the module docstring for the
@@ -334,4 +334,28 @@ class BankProvider(ABC):
         list[Institution]
             The institutions offered in ``country``, in the provider's own
             order.
+        """
+
+    @abstractmethod
+    def revoke_authorization(self, *, credentials: str) -> None:
+        """Revoke a consent so the bank stops honoring it (ADR 0039).
+
+        Called when the user disconnects a bank (``DELETE
+        /connections/{id}``), after the local rows are gone but before the
+        connection row itself is dropped. **Best-effort from the caller's
+        point of view**: a :class:`ProviderError` here never blocks the local
+        deletion — the caller catches it and only logs, since a connection
+        that cannot be removed locally because the bank is unreachable would
+        be worse than a consent that lingers until it expires on its own.
+
+        Parameters
+        ----------
+        credentials : str
+            The decrypted consent secret to revoke.
+
+        Raises
+        ------
+        ProviderError
+            The revocation call failed. The message is value-free, like every
+            other adapter error.
         """

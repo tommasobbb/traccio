@@ -120,6 +120,27 @@ Syncing a connection whose derived `consent_state` is `expired` is refused
 (`409`) before the provider is ever called, rather than surfacing whatever
 opaque error the provider returns for a dead session.
 
+**Disconnecting deletes, it never unlinks (ADR 0039).** `DELETE
+/connections/{id}` removes the connection outright — never by nulling
+`connection_id` on its accounts to turn them "manual" in place, which would
+make bank-sourced movements hand-editable and block a clean re-adoption on a
+future reconnect. An empty connection (no transaction under any of its
+accounts — the common case for a bank the provider exposes nothing over
+PSD2, e.g. a securities-only account) is deleted outright; one with data is
+refused (`409 connection_not_empty`) unless the caller passes
+`?purge=true`, typically after reading `GET .../deletion-preview`'s counts.
+Purging cascades through the connection's accounts, transactions, transfers,
+transfer dismissals, advances (with their participants and reimbursements),
+and `sync_runs` history. Two things survive on purpose: an **event** loses
+only its membership on the deleted transactions, never the event itself
+(the same rule deleting one event already applies to its members); a
+**reimbursement** whose own transaction link falls inside the connection but
+whose advance does not degrades to a manual cash entry (`transaction_id`
+cleared) rather than being deleted, so a recorded repayment is never
+silently erased. The provider consent is revoked best-effort — a bank the
+request cannot reach never blocks the local deletion, since it would leave
+the connection stuck rather than merely leave a consent to expire on its own.
+
 ---
 
 ## Account

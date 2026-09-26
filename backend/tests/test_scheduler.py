@@ -76,6 +76,9 @@ class FakeProvider(BankProvider):
     def list_institutions(self, *, country: str) -> list[Institution]:
         raise NotImplementedError
 
+    def revoke_authorization(self, *, credentials: str) -> None:
+        raise NotImplementedError
+
     def list_accounts(self, *, credentials: str, context: SyncContext) -> list[ProviderAccount]:
         self.calls.append(credentials)
         return [

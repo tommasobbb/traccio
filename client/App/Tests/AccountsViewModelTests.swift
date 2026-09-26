@@ -310,4 +310,117 @@ struct AccountsViewModelTests {
         #expect(model.accountActionFailure == .accountNotEmpty)
         #expect(model.accounts.contains { $0.id == manual.id })
     }
+
+    // MARK: Disconnect (ADR 0039)
+
+    @Test func requestDisconnectLoadsThePreviewAndStagesIt() async throws {
+        let client = FakeAPIClient()
+        let connection = Self.makeConnection()
+        await client.setConnectionsToReturn([connection])
+        let preview = DeletionPreviewResponse(accounts: 2, transactions: 5, transfers: 1, advances: 0)
+        await client.setDeletionPreviewResult(preview)
+        let model = AccountsViewModel(client: client)
+        await model.load()
+
+        await model.requestDisconnect(
+            connectionID: connection.id, institutionName: connection.institutionName
+        )
+
+        #expect(
+            model.pendingDisconnect
+                == AccountsViewModel.PendingDisconnect(
+                    connectionID: connection.id,
+                    institutionName: connection.institutionName,
+                    preview: preview
+                )
+        )
+        #expect(model.actionFailure == nil)
+    }
+
+    @Test func requestDisconnectOnFailureSurfacesGenericAndStagesNothing() async throws {
+        let client = FakeAPIClient()
+        let connection = Self.makeConnection()
+        await client.setConnectionsToReturn([connection])
+        await client.setDeletionPreviewError(APIError.badStatus(404))
+        let model = AccountsViewModel(client: client)
+        await model.load()
+
+        await model.requestDisconnect(
+            connectionID: connection.id, institutionName: connection.institutionName
+        )
+
+        #expect(model.pendingDisconnect == nil)
+        #expect(model.actionFailure == .generic(connectionID: connection.id))
+    }
+
+    @Test func cancelDisconnectClearsThePendingConfirmation() async throws {
+        let client = FakeAPIClient()
+        let connection = Self.makeConnection()
+        await client.setConnectionsToReturn([connection])
+        let model = AccountsViewModel(client: client)
+        await model.load()
+        await model.requestDisconnect(
+            connectionID: connection.id, institutionName: connection.institutionName
+        )
+        #expect(model.pendingDisconnect != nil)
+
+        model.cancelDisconnect()
+
+        #expect(model.pendingDisconnect == nil)
+    }
+
+    @Test func confirmDisconnectDeletesReloadsAndBumpsSuccessTick() async throws {
+        let client = FakeAPIClient()
+        let connection = Self.makeConnection()
+        await client.setConnectionsToReturn([connection])
+        let model = AccountsViewModel(client: client)
+        await model.load()
+        await model.requestDisconnect(
+            connectionID: connection.id, institutionName: connection.institutionName
+        )
+        // The connection is gone by the time `load()` re-runs inside confirm.
+        await client.setConnectionsToReturn([])
+
+        let ok = await model.confirmDisconnect(purge: true)
+
+        #expect(ok)
+        #expect(model.pendingDisconnect == nil)
+        #expect(model.successTick == 1)
+        let recorded = await client.deletedConnections
+        #expect(recorded == [FakeAPIClient.RecordedDeleteConnection(id: connection.id, purge: true)])
+        if case .loaded(let connections) = model.state {
+            #expect(connections.isEmpty)
+        } else {
+            Issue.record("expected .loaded after a successful disconnect")
+        }
+    }
+
+    @Test func confirmDisconnectOn409SurfacesConnectionNotEmpty() async throws {
+        let client = FakeAPIClient()
+        let connection = Self.makeConnection()
+        await client.setConnectionsToReturn([connection])
+        let model = AccountsViewModel(client: client)
+        await model.load()
+        await model.requestDisconnect(
+            connectionID: connection.id, institutionName: connection.institutionName
+        )
+        await client.setDeleteConnectionError(APIError.badStatus(409))
+
+        let ok = await model.confirmDisconnect(purge: false)
+
+        #expect(!ok)
+        #expect(model.pendingDisconnect == nil)
+        #expect(model.actionFailure == .connectionNotEmpty(connectionID: connection.id))
+    }
+
+    @Test func confirmDisconnectWithNothingPendingDoesNothing() async throws {
+        let client = FakeAPIClient()
+        let model = AccountsViewModel(client: client)
+
+        let ok = await model.confirmDisconnect(purge: true)
+
+        #expect(!ok)
+        let recorded = await client.deletedConnections
+        #expect(recorded.isEmpty)
+    }
 }

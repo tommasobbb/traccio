@@ -55,3 +55,4 @@ the citation is provenance, not a link you can follow.
 | [0036](0036-movimenti-row-actions.md) | Row actions on Movimenti; the Dettaglio narrows |
 | [0037](0037-sync-budget-counts-fetches-not-skips.md) | The background sync budget counts fetches, not skips |
 | [0038](0038-anticipi-list-inherits-detail-treatment.md) | Anticipi's list screen inherits its own detail screen's treatment |
+| [0039](0039-disconnecting-a-bank.md) | Disconnecting a bank: delete, not sync-side unlinking |

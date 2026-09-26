@@ -250,6 +250,9 @@ class EnableBankingProvider(BankProvider):
             institutions.append(Institution(name=name, country=aspsp_country, logo=logo))
         return institutions
 
+    def revoke_authorization(self, *, credentials: str) -> None:
+        self._client.delete_session(credentials)
+
     def _resolve_account_uid(
         self, credentials: str, identification_hash: str, *, extra_headers: dict[str, str] | None
     ) -> str:

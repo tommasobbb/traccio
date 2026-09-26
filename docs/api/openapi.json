@@ -1501,6 +1501,35 @@
         "title": "DashboardSummaryResponse",
         "type": "object"
       },
+      "DeletionPreviewResponse": {
+        "description": "What deleting a connection would remove (``GET .../deletion-preview``, ADR 0039).\n\nA direct projection of\n:class:`~traccio.services.connections.DeletionPreview`, for the client's\nconfirmation dialog before it opts into ``DELETE\n/connections/{id}?purge=true``.\n\nAttributes\n----------\naccounts : int\n    How many accounts the connection owns.\ntransactions : int\n    How many transactions those accounts hold, combined.\ntransfers : int\n    How many confirmed transfers have a leg among them.\nadvances : int\n    How many advances are on one of them.",
+        "properties": {
+          "accounts": {
+            "title": "Accounts",
+            "type": "integer"
+          },
+          "advances": {
+            "title": "Advances",
+            "type": "integer"
+          },
+          "transactions": {
+            "title": "Transactions",
+            "type": "integer"
+          },
+          "transfers": {
+            "title": "Transfers",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "accounts",
+          "transactions",
+          "transfers",
+          "advances"
+        ],
+        "title": "DeletionPreviewResponse",
+        "type": "object"
+      },
       "EditManualTransactionRequest": {
         "description": "Body for editing a movement on a manual account (ADR 0020).\n\nThe same movement fields as :class:`CreateManualTransactionRequest` minus\n``account_id`` (a movement does not move between accounts) and the category\n(``POST``/``DELETE /transactions/{id}/category`` own that). ``409\ntransaction_not_manual`` if the row is on a synced account.\n\nAttributes\n----------\namount : int\n    New signed value in minor units.\ncurrency : str\n    New ISO 4217 code of ``amount``.\nvalue_date : datetime\n    New value date (timezone-aware).\ndescription : str\n    New description text.",
         "properties": {
@@ -4709,6 +4738,123 @@
           }
         },
         "summary": "List Institutions"
+      }
+    },
+    "/connections/{connection_id}": {
+      "delete": {
+        "description": "Disconnect a bank, refusing on real data unless ``purge`` is set (ADR 0039).\n\nA connection with no transaction under any of its accounts is deleted\noutright \u2014 the common case for a bank that turned out to expose nothing\nover PSD2 (e.g. a securities-only account). One with data is refused\n(``409 connection_not_empty``) unless the caller passes\n``?purge=true``, typically after showing the user\n``GET .../deletion-preview``'s counts: every transfer, advance,\nreimbursement, and transaction the connection's accounts touch is then\ndeleted along with them (an event survives, its membership on those rows\ncleared \u2014 see :mod:`traccio.services.connections`). The provider consent\nis revoked best-effort; a bank the request cannot reach never blocks the\nlocal deletion. Scoped to the current user.\n\nParameters\n----------\nconnection_id : UUID\n    The connection to delete.\nsession : Session\n    Request-scoped database session.\nuser_id : UUID\n    The user the connection belongs to.\nprovider : BankProvider\n    The bank adapter (Enable Banking), used to best-effort revoke the\n    consent.\ncipher : Fernet cipher\n    Decrypts the stored consent secret, if any, to pass to the provider.\npurge : bool, optional\n    Explicit opt-in to delete a connection that holds transactions.\n    Defaults to ``False``.\n\nRaises\n------\nHTTPException\n    404 if the connection is unknown or not the caller's; 409\n    ``connection_not_empty`` if it holds a transaction and ``purge`` is\n    ``False``.",
+        "operationId": "delete_connection_endpoint_connections__connection_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Connection Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "purge",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Purge",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Connection Endpoint"
+      }
+    },
+    "/connections/{connection_id}/deletion-preview": {
+      "get": {
+        "description": "Count what deleting a connection would remove (ADR 0039).\n\nFeeds the client's confirmation dialog before it opts into\n``DELETE /connections/{id}?purge=true`` on a connection that holds real\ndata. Read-only \u2014 nothing is changed. Scoped to the current user.\n\nParameters\n----------\nconnection_id : UUID\n    The connection to preview.\nsession : Session\n    Request-scoped database session.\nuser_id : UUID\n    The user the connection belongs to.\n\nReturns\n-------\nDeletionPreviewResponse\n    How many accounts, transactions, transfers, and advances would be\n    removed.\n\nRaises\n------\nHTTPException\n    404 if the connection is unknown or not the caller's.",
+        "operationId": "connection_deletion_preview_connections__connection_id__deletion_preview_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Connection Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletionPreviewResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Connection Deletion Preview"
       }
     },
     "/connections/{connection_id}/reauthorize": {
