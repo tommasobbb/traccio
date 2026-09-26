@@ -124,18 +124,21 @@ struct AccountsView: View {
             )
             .task { await model.loadInstitutions(country: Self.institutionCountry) }
         }
-        .confirmationDialog(
-            disconnectDialogTitle,
-            isPresented: Binding(
-                get: { pendingDisconnect != nil },
-                set: { isPresented in if !isPresented { pendingDisconnect = nil } }
-            ),
-            titleVisibility: .visible,
-            presenting: pendingDisconnect
-        ) { pending in
-            disconnectDialogButtons(pending)
-        } message: { pending in
-            Text(disconnectDialogMessage(pending))
+        .sheet(item: $pendingDisconnect) { pending in
+            DisconnectConfirmationSheet(
+                institutionName: pending.institutionName,
+                isDisconnecting: model.disconnecting.contains(pending.connectionID),
+                failureMessage: disconnectFailureMessage(for: pending.connectionID),
+                loadPreview: { await model.loadDisconnectPreview(connectionID: pending.connectionID) },
+                onConfirm: { purge in
+                    Task {
+                        if await model.confirmDisconnect(connectionID: pending.connectionID, purge: purge) {
+                            pendingDisconnect = nil
+                        }
+                    }
+                },
+                onCancel: { pendingDisconnect = nil }
+            )
         }
     }
 
@@ -185,51 +188,14 @@ struct AccountsView: View {
         openURL(url)
     }
 
-    /// `.confirmationDialog`'s title needs a plain (non-optional) `String`
-    /// even though it is only ever shown while `pendingDisconnect` is set —
-    /// SwiftUI reads it once at presentation, so the empty fallback is never
-    /// actually seen.
-    private var disconnectDialogTitle: String {
-        guard let pending = pendingDisconnect else { return "" }
-        return "Scollegare \(pending.institutionName)?"
-    }
-
-    /// The dialog's message differs by what disconnecting would actually
-    /// cost: a connection with no movement (the common case — a bank the
-    /// user picked by mistake, or one that turned out to expose nothing over
-    /// PSD2) reads as a plain confirmation; one with real history spells out
-    /// exactly what goes with it, since `purge: true` is irreversible
-    /// (ADR 0039).
-    private func disconnectDialogMessage(_ pending: AccountsViewModel.PendingDisconnect) -> String {
-        let preview = pending.preview
-        guard preview.transactions > 0 else {
-            return "Il conto verrà rimosso da Traccio."
-        }
-        let accountWord = preview.accounts == 1 ? "conto" : "conti"
-        let transactionWord = preview.transactions == 1 ? "movimento" : "movimenti"
-        var message =
-            "Verranno eliminati \(preview.accounts) \(accountWord) e \(preview.transactions) \(transactionWord)"
-        if preview.transfers > 0 || preview.advances > 0 {
-            message += ", inclusi i trasferimenti e gli anticipi collegati"
-        }
-        message += ". L'operazione non è reversibile."
-        return message
-    }
-
-    @ViewBuilder
-    private func disconnectDialogButtons(_ pending: AccountsViewModel.PendingDisconnect) -> some View {
-        let isPurging = pending.preview.transactions > 0
-        // Fire-and-forget, exactly like `RuleRow`'s "Elimina" button
-        // (`CategorizationView`): the dialog dismisses the instant either
-        // button is tapped, well before the network call resolves, so there
-        // is no in-flight state left to show inside it — `disconnecting`
-        // stays purely for `AccountsViewModel`'s own bookkeeping.
-        Button(isPurging ? "Scollega ed elimina tutto" : "Scollega", role: .destructive) {
-            Task {
-                await model.confirmDisconnect(connectionID: pending.connectionID, purge: isPurging)
-            }
-        }
-        Button("Annulla", role: .cancel) {}
+    /// `model.actionFailure`, filtered to the connection
+    /// `DisconnectConfirmationSheet` is currently open for — that sheet
+    /// shows its own failure inline (its "Scollega" button stays live so the
+    /// user can retry) rather than relying on the list's `Banner`, which
+    /// sits behind it.
+    private func disconnectFailureMessage(for connectionID: UUID) -> String? {
+        guard let failure = model.actionFailure, failure.connectionID == connectionID else { return nil }
+        return actionFailureMessage(failure)
     }
 
     private var accountFailureMessage: String {
@@ -377,20 +343,26 @@ struct AccountsView: View {
     private static let wordmarkHeight: CGFloat = 24
     private static let wordmarkMaxWidth: CGFloat = 180
 
+    /// The icons (`syncButton`, `connectionMenu`) sit on the wordmark's own
+    /// row, not sharing one with `statusRow` — `statusRow` gets a row of its
+    /// own, full-width, below both. This is what lets a second icon
+    /// (`connectionMenu`, added back after `8d0fbe0` had removed it to make
+    /// room) coexist with `automaticSyncLine`'s full "Sincronizzazione
+    /// automatic…" wording: `statusRow` no longer shares its row with
+    /// anything that could shrink it.
     private func connectionHeader(_ connection: ConnectionResponse) -> some View {
-        HStack(spacing: Spacing.itemGap) {
-            VStack(alignment: .leading, spacing: Spacing.tightGap) {
+        VStack(alignment: .leading, spacing: Spacing.tightGap) {
+            HStack(spacing: Spacing.itemGap) {
                 BankLogoView(
                     logo: connection.institutionLogo, name: connection.institutionName,
                     style: .wordmark(height: Self.wordmarkHeight, maxWidth: Self.wordmarkMaxWidth)
                 )
-                statusRow(connection)
+                Spacer()
+                syncButton(connection)
+                connectionMenu(connection)
             }
-            Spacer()
-            syncButton(connection)
+            statusRow(connection)
         }
-        .contentShape(Rectangle())
-        .contextMenu { disconnectContextMenuItems(connection) }
     }
 
     /// A connection with exactly one account: the institution's own wordmark
@@ -399,55 +371,67 @@ struct AccountsView: View {
     /// alias that's genuinely new information — not a copy of the
     /// institution's own name, which Enable Banking can hand back as the
     /// account's alias verbatim (e.g. "Isybank" under the Isybank wordmark,
-    /// found 2026-09-19) — it gets its own line under the mark; with no
-    /// alias, or a redundant one, the wordmark alone identifies the account,
-    /// same as `connectionHeader` above.
+    /// found 2026-09-19) — it joins the currency on `aliasCurrencyLine`;
+    /// with no alias, or a redundant one, that line carries only the
+    /// currency.
     ///
-    /// The currency sits on the wordmark's own row rather than sharing a row
-    /// with the status/scheduler lines below — the latter used to be
-    /// squeezed into whatever width was left after the currency label,
-    /// truncating the scheduler line ("Sincronizzazione automatic…") at a
-    /// width `connectionHeader`'s wider version of the same line never hit.
-    /// Status and currency follow, plus the sync control beside it —
-    /// outside the `Button`, since a `Button` can't nest another `Button`,
-    /// so this is two siblings in an `HStack`, not one row.
+    /// Same row split as `connectionHeader`: the icons live on the
+    /// wordmark's row, `statusRow` gets a full-width row of its own below
+    /// everything — including `aliasCurrencyLine`, which used to share a row
+    /// with the wordmark and squeeze `statusRow` into whatever was left,
+    /// truncating the scheduler line. The tappable "modifica conto" `Button`
+    /// wraps the wordmark and `aliasCurrencyLine` only; the icons stay its
+    /// siblings in the outer `HStack`, since a `Button` can't nest another
+    /// `Button`.
     private func collapsedSingleAccountCard(
         _ connection: ConnectionResponse, _ account: AccountResponse
     ) -> some View {
         let title = account.alias ?? connection.institutionName
-        return HStack(spacing: Spacing.itemGap) {
-            Button {
-                editingAccount = account
-            } label: {
-                VStack(alignment: .leading, spacing: Spacing.tightGap) {
-                    HStack(alignment: .top, spacing: Spacing.itemGap) {
+        return VStack(alignment: .leading, spacing: Spacing.tightGap) {
+            HStack(spacing: Spacing.itemGap) {
+                Button {
+                    editingAccount = account
+                } label: {
+                    VStack(alignment: .leading, spacing: Spacing.tightGap) {
                         BankLogoView(
                             logo: connection.institutionLogo, name: connection.institutionName,
                             style: .wordmark(height: Self.wordmarkHeight, maxWidth: Self.wordmarkMaxWidth)
                         )
-                        Spacer(minLength: Spacing.tightGap)
-                        Text(account.currency)
-                            .font(Typography.caption.weight(.semibold))
-                            .foregroundStyle(Palette.inkTertiary)
+                        aliasCurrencyLine(account, institutionName: connection.institutionName)
                     }
-                    if let alias = account.alias,
-                        !isAliasRedundant(alias, institutionName: connection.institutionName)
-                    {
-                        Text(alias)
-                            .font(Typography.caption.weight(.semibold))
-                            .foregroundStyle(Palette.inkSecondary)
-                            .lineLimit(1)
-                    }
-                    statusRow(connection)
+                    .contentShape(Rectangle())
                 }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.pressableRow)
-            .accessibilityLabel("\(title) — modifica conto")
+                .buttonStyle(.pressableRow)
+                .accessibilityLabel("\(title) — modifica conto")
 
-            syncButton(connection)
+                Spacer(minLength: Spacing.tightGap)
+                syncButton(connection)
+                connectionMenu(connection)
+            }
+            statusRow(connection)
         }
-        .contextMenu { disconnectContextMenuItems(connection) }
+    }
+
+    /// The collapsed card's second line: the account's alias (when it says
+    /// something the wordmark above doesn't already) and its currency,
+    /// `·`-separated — or the currency alone with no alias. Split out of
+    /// `collapsedSingleAccountCard` so that view stays a plain row split,
+    /// not a nested conditional.
+    private func aliasCurrencyLine(_ account: AccountResponse, institutionName: String) -> some View {
+        HStack(spacing: 6) {
+            if let alias = account.alias, !isAliasRedundant(alias, institutionName: institutionName) {
+                Text(alias)
+                    .font(Typography.caption.weight(.semibold))
+                    .foregroundStyle(Palette.inkSecondary)
+                    .lineLimit(1)
+                Text("·")
+                    .font(Typography.caption)
+                    .foregroundStyle(Palette.inkQuaternary)
+            }
+            Text(account.currency)
+                .font(Typography.caption.weight(.semibold))
+                .foregroundStyle(Palette.inkTertiary)
+        }
     }
 
     /// Whether `alias` is nothing but a copy of the institution's own name —
@@ -501,34 +485,36 @@ struct AccountsView: View {
     }
 
     /// The one destructive action a connection offers (ADR 0039), reached by
-    /// long-pressing its header/card — not a persistent second icon beside
-    /// `syncButton`: an earlier version put "Scollega" behind its own
-    /// always-visible `Menu` icon there, which took just enough width from
-    /// `statusRow`'s line to bring back the exact truncation
-    /// `automaticSyncLine`'s doc comment already describes fixing once
-    /// ("there is room for the whole word") — a regression, found and
-    /// reverted the same day. A `.contextMenu`, not a `Menu`, costs no
-    /// layout width at all.
+    /// a visible trailing "…" — the same `Menu`-wearing-`IconButtonLabel`
+    /// idiom `RuleRow`'s overflow menu already uses, in place of an earlier
+    /// `.contextMenu` (long-press, no visible affordance, and a rendering
+    /// glitch of its own — see `IconButtonLabel`'s fixed-white
+    /// `Palette.logoPlate` background staying lit while a `.contextMenu`
+    /// darkens the rest of the row around it). Costs no layout width against
+    /// `statusRow`: see `connectionHeader`'s and
+    /// `collapsedSingleAccountCard`'s doc comments for why it no longer has
+    /// to.
     ///
-    /// Tapping it loads the deletion preview and, on success, assigns
-    /// `pendingDisconnect` — the `@State` that stages `.confirmationDialog`
-    /// — synchronously the moment the `await` resumes; nothing is deleted
-    /// from here directly.
-    @ViewBuilder
-    private func disconnectContextMenuItems(_ connection: ConnectionResponse) -> some View {
-        Button(role: .destructive) {
-            Task {
-                guard let preview = await model.loadDisconnectPreview(connectionID: connection.id)
-                else { return }
+    /// The button assigns `pendingDisconnect` synchronously, no `await` in
+    /// between — the same constraint `PendingDisconnect`'s own doc comment
+    /// explains. Presenting `DisconnectConfirmationSheet` from that, rather
+    /// than resolving `loadDisconnectPreview(connectionID:)` here first, is
+    /// what keeps this a synchronous `Menu` action at all: the sheet loads
+    /// its own preview once presented.
+    private func connectionMenu(_ connection: ConnectionResponse) -> some View {
+        Menu {
+            Button(role: .destructive) {
                 pendingDisconnect = AccountsViewModel.PendingDisconnect(
                     connectionID: connection.id,
-                    institutionName: connection.institutionName,
-                    preview: preview
+                    institutionName: connection.institutionName
                 )
+            } label: {
+                Label("Scollega", systemImage: "xmark.circle")
             }
         } label: {
-            Label("Scollega", systemImage: "xmark.circle")
+            IconButtonLabel(systemImage: "ellipsis")
         }
+        .accessibilityLabel("Altre azioni per \(connection.institutionName)")
     }
 
     private func statusDotColor(for state: ConsentState) -> Color {

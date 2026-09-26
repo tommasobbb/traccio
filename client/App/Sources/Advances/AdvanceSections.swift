@@ -51,8 +51,9 @@ struct AdvanceSections: View {
     @State private var isConfirmingUnlink = false
     @State private var isConfirmingWriteOff = false
     /// The reimbursement pending a destructive confirmation, if any —
-    /// `.confirmationDialog(item:)` needs the row itself, not just a `Bool`,
-    /// since the dialog's message depends on whether it links a transaction.
+    /// `.alert(_:isPresented:presenting:)` needs the row itself, not just a
+    /// `Bool`, since the alert's message depends on whether it links a
+    /// transaction.
     @State private var reimbursementPendingDeletion: ReimbursementResponse?
 
     var body: some View {
@@ -201,7 +202,7 @@ struct AdvanceSections: View {
             summaryRow(label: "Totale anticipato", amount: advance.receivable, tint: .neutral)
             reimbursementsList
         }
-        .confirmationDialog(
+        .alert(
             "Eliminare il rimborso?",
             isPresented: Binding(
                 get: { reimbursementPendingDeletion != nil },
@@ -209,7 +210,6 @@ struct AdvanceSections: View {
                     if !isPresented { reimbursementPendingDeletion = nil }
                 }
             ),
-            titleVisibility: .visible,
             presenting: reimbursementPendingDeletion
         ) { reimbursement in
             Button("Elimina", role: .destructive) { onDeleteReimbursement(reimbursement) }
@@ -316,9 +316,7 @@ struct AdvanceSections: View {
             }
             .buttonStyle(.plain)
             .disabled(isUpdating)
-            .confirmationDialog(
-                "Stralciare l'anticipo?", isPresented: $isConfirmingWriteOff, titleVisibility: .visible
-            ) {
+            .alert("Stralciare l'anticipo?", isPresented: $isConfirmingWriteOff) {
                 Button("Segna come stralciato", role: .destructive, action: onWriteOff)
                 Button("Chiudi", role: .cancel) {}
             } message: {
@@ -376,10 +374,10 @@ struct AdvanceSections: View {
 
     // MARK: Unlink
 
-    /// "Annulla anticipo" — destructive, so it asks first
-    /// (`.confirmationDialog`) rather than acting on a single tap. The
-    /// inverse of creating one: the transaction reverts to `personal` and its
-    /// `effectiveAmount` becomes the full amount again.
+    /// "Annulla anticipo" — destructive, so it asks first (`.alert`) rather
+    /// than acting on a single tap. The inverse of creating one: the
+    /// transaction reverts to `personal` and its `effectiveAmount` becomes
+    /// the full amount again.
     private var unlinkRow: some View {
         Button {
             isConfirmingUnlink = true
@@ -398,9 +396,7 @@ struct AdvanceSections: View {
         }
         .buttonStyle(.plain)
         .disabled(isUpdating)
-        .confirmationDialog(
-            "Annullare l'anticipo?", isPresented: $isConfirmingUnlink, titleVisibility: .visible
-        ) {
+        .alert("Annullare l'anticipo?", isPresented: $isConfirmingUnlink) {
             Button("Annulla anticipo", role: .destructive, action: onUnlink)
             Button("Chiudi", role: .cancel) {}
         } message: {

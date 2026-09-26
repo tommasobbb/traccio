@@ -59,7 +59,7 @@ struct TransactionsView: View {
     /// sheet's dismissal.
     @State private var isPresentingCreateRuleSheet = false
     /// The row awaiting a delete confirmation, from the context menu's
-    /// "Elimina" — separate from `rowAction` since `.confirmationDialog`'s
+    /// "Elimina" — separate from `rowAction` since the confirmation `.alert`'s
     /// button always dismisses on tap, so it can't stay open through a
     /// failed delete the way a `.sheet(item:)` can; `deleteFailureMessage`
     /// carries the outcome to a follow-up `.alert` instead.
@@ -229,12 +229,11 @@ struct TransactionsView: View {
                     )
                 }
             }
-            .confirmationDialog(
+            .alert(
                 "Eliminare questo movimento?",
                 isPresented: Binding(
                     get: { deleteTarget != nil }, set: { if !$0 { deleteTarget = nil } }
                 ),
-                titleVisibility: .visible,
                 presenting: deleteTarget
             ) { transaction in
                 Button("Elimina", role: .destructive) {
@@ -386,7 +385,7 @@ struct TransactionsView: View {
     }
 
     /// The follow-up `.alert`'s copy after a failed delete — the
-    /// `.confirmationDialog` itself already dismissed on the button tap, so
+    /// confirmation `.alert` itself already dismissed on the button tap, so
     /// this is the only place left to say why (`deleteFailureMessage`).
     /// `.transactionInUse` names the specific, recoverable cause; anything
     /// else falls back to a generic retry.

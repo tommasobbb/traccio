@@ -27,11 +27,22 @@ final class AccountsViewModel {
         /// `purge` value from that same preview.
         case connectionNotEmpty(connectionID: UUID)
         case generic(connectionID: UUID)
+
+        /// The connection this failure is about, for a view that only cares
+        /// about failures on one particular connection (`AccountsView`'s
+        /// `disconnectFailureMessage(for:)`, scoping the list's own
+        /// `actionFailure` to whichever connection its confirmation sheet is
+        /// open for).
+        var connectionID: UUID {
+            switch self {
+            case .consentExpired(let id), .connectionNotEmpty(let id), .generic(let id): id
+            }
+        }
     }
 
-    /// A connection queued for disconnect confirmation, its deletion preview
-    /// (ADR 0039) already loaded so the confirmation dialog can name what it
-    /// would remove.
+    /// A connection queued for disconnect confirmation — just enough to open
+    /// `DisconnectConfirmationSheet`, which loads its own deletion preview
+    /// (ADR 0039) once presented, rather than carrying it here.
     ///
     /// Deliberately **not** stored on this `@Observable` model — it lives as
     /// plain `@State` on `AccountsView` instead, exactly like
@@ -40,17 +51,21 @@ final class AccountsViewModel {
     /// *synchronously*, in the same turn as the `Menu` action; staging this
     /// one asynchronously (after `loadDisconnectPreview`'s network round
     /// trip) *on the model* — read back through an ad-hoc `Binding(get:)` or
-    /// even a direct `presenting:` argument — never reliably re-presented
-    /// the dialog on a real device, even though the preview request itself
+    /// even a direct `presenting:` argument — never reliably re-presented a
+    /// confirmation on a real device, even though the preview request itself
     /// always completed (confirmed live: the deletion-preview `GET` fired on
-    /// every tap, a `DELETE` never once followed). Whatever the exact
-    /// mechanism, plain view `@State` is what this codebase already knows
-    /// works for a `Menu → confirmationDialog` handoff, so this type is now
-    /// only ever assigned to a `@State` var, never to a model property.
-    struct PendingDisconnect: Equatable {
+    /// every tap, a `DELETE` never once followed). This type keeps that fix:
+    /// its `Menu` action assigns it with no `await` in between, and the
+    /// preview fetch happens afterwards, inside the sheet it presents, where
+    /// a stale result can't leave stale confirmation state behind.
+    struct PendingDisconnect: Equatable, Identifiable {
         let connectionID: UUID
         let institutionName: String
-        let preview: DeletionPreviewResponse
+
+        /// For `.sheet(item:)` — the connection's own id, so re-tapping
+        /// "Scollega" for a different connection while one sheet is already
+        /// dismissing is treated as a distinct item, not an update in place.
+        var id: UUID { connectionID }
     }
 
     /// Why an in-flight account rename/appearance update failed, for the
@@ -264,11 +279,11 @@ final class AccountsViewModel {
 
     /// Load a connection's deletion preview (ADR 0039).
     ///
-    /// A pure fetch — it stages nothing itself. The caller (`AccountsView`'s
-    /// `Menu` action) builds its own `@State PendingDisconnect` from the
-    /// result and assigns that synchronously the moment this `await`
-    /// resumes, so the dialog-driving state is always plain view `@State`
-    /// (see `PendingDisconnect`'s own doc comment for why).
+    /// A pure fetch — it stages nothing itself. Called from
+    /// `DisconnectConfirmationSheet`'s own `.task`, once `AccountsView` has
+    /// already presented it for a synchronously assigned `PendingDisconnect`
+    /// (see that type's own doc comment for why the assignment and the fetch
+    /// are two separate steps).
     ///
     /// Parameters
     /// ----------

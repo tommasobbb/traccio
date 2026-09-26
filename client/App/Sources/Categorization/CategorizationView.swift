@@ -270,10 +270,9 @@ struct CategorizationView: View {
                 applyFooter(data)
             }
         }
-        .confirmationDialog(
+        .alert(
             "Eliminare la regola?",
             isPresented: Binding(get: { ruleToDelete != nil }, set: { if !$0 { ruleToDelete = nil } }),
-            titleVisibility: .visible,
             presenting: ruleToDelete
         ) { rule in
             Button("Elimina", role: .destructive) {
@@ -353,10 +352,9 @@ struct CategorizationView: View {
                 rootDropZone(data)
             }
         }
-        .confirmationDialog(
+        .alert(
             "Eliminare la categoria?",
             isPresented: Binding(get: { categoryToDelete != nil }, set: { if !$0 { categoryToDelete = nil } }),
-            titleVisibility: .visible,
             presenting: categoryToDelete
         ) { category in
             Button("Elimina", role: .destructive) {

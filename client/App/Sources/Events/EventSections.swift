@@ -134,11 +134,10 @@ struct EventSections: View {
 
     // MARK: Delete
 
-    /// "Elimina evento" — destructive, so it asks first
-    /// (`.confirmationDialog`) rather than acting on a single tap, same
-    /// posture as `AdvanceSections`'s unlink/write-off actions. The
-    /// transactions themselves survive; only the grouping is removed
-    /// (`docs/domain.md` §Event).
+    /// "Elimina evento" — destructive, so it asks first (`.alert`) rather
+    /// than acting on a single tap, same posture as `AdvanceSections`'s
+    /// unlink/write-off actions. The transactions themselves survive; only
+    /// the grouping is removed (`docs/domain.md` §Event).
     private var deleteRow: some View {
         Button {
             isConfirmingDelete = true
@@ -152,9 +151,7 @@ struct EventSections: View {
         }
         .buttonStyle(.plain)
         .disabled(isUpdating)
-        .confirmationDialog(
-            "Eliminare l'evento?", isPresented: $isConfirmingDelete, titleVisibility: .visible
-        ) {
+        .alert("Eliminare l'evento?", isPresented: $isConfirmingDelete) {
             Button("Elimina", role: .destructive, action: onDelete)
             Button("Chiudi", role: .cancel) {}
         } message: {

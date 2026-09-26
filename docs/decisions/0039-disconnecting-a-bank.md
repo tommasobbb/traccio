@@ -177,3 +177,17 @@ across SQLite and PostgreSQL).
 - The client ships its confirmation dialog against `deletion-preview` — the
   exact wording/threshold for when to show it (e.g. always vs. only above
   some count) is a client-side decision, not something this ADR fixes.
+  **Settled 2026-09-26**: it's `DisconnectConfirmationSheet`, a sheet rather
+  than a dialog — always shown, loading its own preview once presented,
+  since the wording above already always distinguishes the empty case from
+  the real-history one. Two reasons pushed it off `.confirmationDialog`
+  specifically, not just any dialog shape: this feature's own commit
+  history (`b7d04c5`, `0d62ac3`) already found a `Menu → confirmationDialog`
+  handoff unreliable on a real device once its state was assigned after an
+  `await`, and separately `.confirmationDialog` itself was reported
+  floating mid-screen on iPhone rather than anchoring to the bottom
+  (`docs/design/tokens.md`'s "A destructive confirmation is an `.alert`"
+  note, which moved every *other* destructive confirmation in the app to
+  `.alert` instead — a sheet was the better fit here specifically because
+  ADR 0039 already wanted the preview counts shown, which neither an alert
+  nor a dialog's one-line message can hold as legibly).

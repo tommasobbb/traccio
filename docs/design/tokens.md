@@ -448,12 +448,41 @@ own smaller caption-label layout).
   the `stateTag` folds in the headline spend total, so a period change lands
   inside an animation transaction.
 - **Long-press for a row's secondary actions.** Added for Movimenti's row
-  context menu (ADR 0036, 2026-09-19) — the client's first use of
-  `.contextMenu`; before this, no view used `.contextMenu`,
-  `.swipeActions`, or `onLongPressGesture` anywhere. Entries use
-  `Label(_, systemImage:)` like every other `Menu` in the app (ADR 0030 §4)
-  and are shown only when they apply to the row, rather than disabled —
-  an inapplicable action simply isn't listed.
+  context menu (ADR 0036, 2026-09-19) — the client's first and, as of
+  2026-09-26, only use of `.contextMenu`; no view uses `.swipeActions` or
+  `onLongPressGesture` anywhere. Entries use `Label(_, systemImage:)` like
+  every other `Menu` in the app (ADR 0030 §4) and are shown only when they
+  apply to the row, rather than disabled — an inapplicable action simply
+  isn't listed. Conti's "Scollega" briefly used `.contextMenu` too
+  (ADR 0039), but it gave the connection's one destructive action no visible
+  affordance at all — unlike Movimenti's menu, which sits alongside a plain
+  tap that already does something, "Scollega" was the *only* thing the icon
+  row could do, so it needed to be discoverable on sight. It's back to a
+  visible trailing `Menu` wearing `IconButtonLabel(systemImage: "ellipsis")`
+  — the same idiom `RuleRow`'s overflow menu already used — made possible by
+  giving `statusRow` its own full-width row under the icons instead of
+  sharing one with them (`Accounts/AccountsView.swift`'s `connectionHeader`/
+  `collapsedSingleAccountCard`), so a second icon no longer re-truncates
+  `automaticSyncLine` the way it did the first time this was tried.
+- **A destructive confirmation is an `.alert`, not a `.confirmationDialog`.**
+  Every "Eliminare…?"/"Stralciare…?"/"Annullare…?" confirmation in the app
+  (Regole, Categorie, Movimenti, gli Anticipi, Eventi) went from
+  `.confirmationDialog` to `.alert` 2026-09-26: on iPhone,
+  `.confirmationDialog` was reported floating as a small card mid-screen
+  instead of sliding up from the bottom as an action sheet — on both the old
+  Conti disconnect dialog (attached near the `NavigationStack` root) and
+  Regole's rule-delete dialog (attached to a `Card` nested inside a
+  `ScrollView`), two structurally unrelated attachment points, which is why
+  the fix here is app-wide rather than one dialog's placement. That reading
+  wasn't re-verified with a live on-device/simulator screenshot before this
+  change — see `tasks/backlog.md` for the owed confirmation once the app is
+  on a device again. `.alert` is also the more correct HIG control for a
+  binary yes/no confirmation with an explanation regardless;
+  `.confirmationDialog` remains right for an actual choice among several
+  options (none of this app's destructive confirmations are that). Conti's
+  disconnect confirmation became a sheet instead of either, for the
+  unrelated reason its own file's doc comment gives
+  (`Accounts/DisconnectConfirmationSheet.swift`).
 
 ## Radii
 
