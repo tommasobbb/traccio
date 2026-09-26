@@ -144,6 +144,16 @@ actor FakeAPIClient: APIClientProtocol {
     var confirmTransferError: Error?
     var rejectTransferError: Error?
     var deleteTransferError: Error?
+    var recurringOverviewToReturn = RecurringOverviewResponse(
+        series: [], monthlyTotal: 0, currency: "EUR", suggestionCount: 0
+    )
+    var recurringOverviewError: Error?
+    var recurringOverviewFetchCount = 0
+    var recurringSuggestionsToReturn: [RecurringSuggestionResponse] = []
+    var recurringWriteError: Error?
+    var confirmedRecurringKeys: [String] = []
+    var rejectedRecurringKeys: [String] = []
+    var deletedRecurringIDs: [UUID] = []
     var eventsToReturn: [EventResponse] = []
     var eventsError: Error?
     var eventToReturn: EventResponse?

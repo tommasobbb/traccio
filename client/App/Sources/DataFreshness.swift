@@ -37,6 +37,12 @@ final class DataFreshness {
         /// reload, so most writes on `TransactionDetailView` do not bump
         /// this scope.
         case transactions
+        /// The Ricorrenti card on Panoramica and `RecurringView` (ADR 0040) —
+        /// bumped by a confirm/ignore/remove on `RecurringView`. None of those
+        /// changes a dashboard total, so they deliberately do not bump
+        /// `.dashboard`; the card keys on both scopes, since anything that
+        /// refreshes the dashboard can also change which charges match.
+        case recurring
     }
 
     private var tokens: [Scope: Int] = [:]

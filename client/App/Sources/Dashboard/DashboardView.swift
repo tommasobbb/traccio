@@ -16,7 +16,8 @@ import TraccioCore
 ///
 /// The card-sized pieces (`DashboardPeriodPicker`, `DashboardHeroCard`,
 /// `DashboardStatsCard`, `CategoryBreakdownCard`, `DailySpendingCard`,
-/// `OtherCurrenciesCard`, `AccountBreakdownCard`, `MealVoucherCard`) each
+/// `OtherCurrenciesCard`, `AccountBreakdownCard`, `MealVoucherCard`,
+/// `RecurringCard`) each
 /// live in their own file next to this one — this view only wires them to
 /// `DashboardViewModel` and lays them out.
 struct DashboardView: View {
@@ -141,6 +142,7 @@ struct DashboardView: View {
         if let converted = summary.converted {
             DashboardHeroCard(summary: converted.summary)
             statsCard(converted.summary, caption: conversionCaptionText(converted))
+            RecurringCard()
 
             if summary.currencies.count > 1 {
                 OtherCurrenciesCard(others: summary.currencies, combined: true)
@@ -153,6 +155,7 @@ struct DashboardView: View {
                 ? "Totale combinato non disponibile al momento." : nil
             DashboardHeroCard(summary: primary)
             statsCard(primary, caption: caption)
+            RecurringCard()
 
             let others = summary.currencies.filter { $0.currency != primary.currency }
             if !others.isEmpty {

@@ -14,7 +14,7 @@ import Foundation
 /// union; most depend on `APIClientProtocol` because they touch several.
 public protocol APIClientProtocol:
     AccountsAPI, HealthAPI, DashboardAPI, TransactionsAPI, ImportsAPI, SettingsAPI, CategoriesAPI,
-    RulesAPI, AdvancesAPI, ConnectionsAPI, TransfersAPI, EventsAPI
+    RulesAPI, AdvancesAPI, ConnectionsAPI, TransfersAPI, EventsAPI, RecurringAPI
 {}
 
 extension APIClient: APIClientProtocol {}
