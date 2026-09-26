@@ -126,13 +126,23 @@ struct AccountsView: View {
                 get: { model.pendingDisconnect != nil },
                 set: { isPresented in if !isPresented { model.cancelDisconnect() } }
             ),
-            titleVisibility: .visible
-        ) {
-            disconnectDialogButtons
-        } message: {
-            if let pending = model.pendingDisconnect {
-                Text(disconnectDialogMessage(pending))
-            }
+            titleVisibility: .visible,
+            // `presenting:` is what makes this actually work: `@Observable`
+            // only tracks a property read synchronously during `body`'s own
+            // execution, and a `Binding(get:)` closure is invoked later, by
+            // the dialog's own presentation machinery — never during `body`.
+            // Reading `model.pendingDisconnect` here, as a plain argument
+            // expression, is a direct read `body` performs, so a change to
+            // it now actually schedules the re-render that picks up the
+            // fresh `isPresented` value. Without this, `pendingDisconnect`
+            // being set after `requestDisconnect`'s network round trip never
+            // told this view to look again — the dialog simply never
+            // appeared, silently, however many times "Scollega" was tapped.
+            presenting: model.pendingDisconnect
+        ) { pending in
+            disconnectDialogButtons(pending)
+        } message: { pending in
+            Text(disconnectDialogMessage(pending))
         }
     }
 
@@ -214,16 +224,14 @@ struct AccountsView: View {
     }
 
     @ViewBuilder
-    private var disconnectDialogButtons: some View {
-        if let pending = model.pendingDisconnect {
-            let isPurging = pending.preview.transactions > 0
-            Button(isPurging ? "Scollega ed elimina tutto" : "Scollega", role: .destructive) {
-                Task { await model.confirmDisconnect(purge: isPurging) }
-            }
-            .disabled(model.disconnecting.contains(pending.connectionID))
-            Button("Annulla", role: .cancel) {
-                model.cancelDisconnect()
-            }
+    private func disconnectDialogButtons(_ pending: AccountsViewModel.PendingDisconnect) -> some View {
+        let isPurging = pending.preview.transactions > 0
+        Button(isPurging ? "Scollega ed elimina tutto" : "Scollega", role: .destructive) {
+            Task { await model.confirmDisconnect(purge: isPurging) }
+        }
+        .disabled(model.disconnecting.contains(pending.connectionID))
+        Button("Annulla", role: .cancel) {
+            model.cancelDisconnect()
         }
     }
 
