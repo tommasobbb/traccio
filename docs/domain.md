@@ -814,6 +814,32 @@ for a deterministic order.
 
 ---
 
+## Recurring series
+
+A run of outflows to the same counterparty, for about the same amount, on a
+weekly, monthly or yearly rhythm — a phone plan, a subscription, a gym (ADR
+0040). Like a transfer it is **detected, never reported**, and only
+suggested until the user confirms it.
+
+- **Series key** — the counterparty, recovered from `description` by
+  `normalize_series_key` (labelled `NOME:`/`PRESSO` field if present;
+  digits, references and boilerplate dropped). A series is identified by
+  **(series key, currency, anchor amount)**, not by transaction ids: its
+  charges are re-matched on every read (amount within ±25% of the anchor),
+  so a new charge joins it without any write.
+- **Detection** considers personal, non-rejected outflows since the
+  tracking start; a suggestion needs amounts within ±10% of their median,
+  a cadence (median gap in band, ≥80% of gaps in band, 4/3/2 occurrences for
+  weekly/monthly/yearly) and a charge within the last 1.5 periods.
+- **Status** of a confirmed series is derived, never stored: `active`,
+  `stopped` (no charge for 1.5 periods) or `not_found`. Only active series
+  in the base currency count towards the **monthly fixed-cost total**;
+  a weekly charge counts ×52/12 per month, a yearly one /12.
+- **Dismissal** — ignoring a suggestion stores its identity so it is not
+  proposed again. Removing a confirmed series is not a dismissal.
+
+---
+
 ## Budget
 
 A user-defined spending limit for a `Category` over a period. Computed from
