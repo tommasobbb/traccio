@@ -22,6 +22,7 @@ from traccio.db.models import (
     CategoryRow,
     ConnectionRow,
     EventRow,
+    RecurringSeriesRow,
     ReimbursementRow,
     RuleRow,
     SyncRunRow,
@@ -42,6 +43,7 @@ from traccio.domain.models import (
     Transfer,
 )
 from traccio.domain.money import Money
+from traccio.domain.recurring import RecurringSeries
 
 
 def connection_to_row(connection: Connection) -> ConnectionRow:
@@ -258,6 +260,36 @@ def row_to_transfer(row: TransferRow) -> Transfer:
         kind=row.kind,
         outgoing_transaction_id=row.outgoing_transaction_id,
         incoming_transaction_id=row.incoming_transaction_id,
+        created_at=row.created_at,
+    )
+
+
+def recurring_series_to_row(series: RecurringSeries) -> RecurringSeriesRow:
+    """Translate a domain :class:`RecurringSeries` into a :class:`RecurringSeriesRow`."""
+    return RecurringSeriesRow(
+        id=series.id,
+        user_id=series.user_id,
+        series_key=series.series_key,
+        key_version=series.key_version,
+        cadence=series.cadence,
+        currency=series.currency,
+        anchor_amount=series.anchor_amount,
+        display_name=series.display_name,
+        created_at=series.created_at,
+    )
+
+
+def row_to_recurring_series(row: RecurringSeriesRow) -> RecurringSeries:
+    """Translate a :class:`RecurringSeriesRow` into a domain :class:`RecurringSeries`."""
+    return RecurringSeries(
+        id=row.id,
+        user_id=row.user_id,
+        series_key=row.series_key,
+        key_version=row.key_version,
+        cadence=row.cadence,
+        currency=row.currency,
+        anchor_amount=row.anchor_amount,
+        display_name=row.display_name,
         created_at=row.created_at,
     )
 

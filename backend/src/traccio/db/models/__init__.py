@@ -32,6 +32,7 @@ from traccio.db.models.categories import CategoryRow
 from traccio.db.models.connections import ConnectionRow
 from traccio.db.models.events import EventRow
 from traccio.db.models.fx import FxRateRow
+from traccio.db.models.recurring import RecurringDismissalRow, RecurringSeriesRow
 from traccio.db.models.rules import RuleRow
 from traccio.db.models.settings import UserRow
 from traccio.db.models.sync_runs import SyncRunRow
@@ -46,6 +47,8 @@ __all__ = [
     "ConnectionRow",
     "EventRow",
     "FxRateRow",
+    "RecurringDismissalRow",
+    "RecurringSeriesRow",
     "ReimbursementRow",
     "RuleRow",
     "SyncRunRow",

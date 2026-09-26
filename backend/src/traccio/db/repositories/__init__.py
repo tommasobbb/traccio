@@ -88,6 +88,13 @@ from traccio.db.repositories.imports import (
     create_imported_transactions,
     imported_stable_keys,
 )
+from traccio.db.repositories.recurring import (
+    create_recurring_dismissal,
+    create_recurring_series,
+    delete_recurring_series,
+    list_recurring_dismissals,
+    list_recurring_series,
+)
 from traccio.db.repositories.rules import (
     create_rule,
     delete_rule,
@@ -160,6 +167,8 @@ __all__ = [
     "create_imported_transactions",
     "create_manual_account",
     "create_manual_transaction",
+    "create_recurring_dismissal",
+    "create_recurring_series",
     "create_reimbursement",
     "create_rule",
     "create_transfer",
@@ -172,6 +181,7 @@ __all__ = [
     "delete_event",
     "delete_manual_account",
     "delete_manual_transaction",
+    "delete_recurring_series",
     "delete_reimbursement",
     "delete_rule",
     "delete_rules_for_category",
@@ -209,6 +219,8 @@ __all__ = [
     "list_event_candidates",
     "list_event_members",
     "list_events",
+    "list_recurring_dismissals",
+    "list_recurring_series",
     "list_reimbursements",
     "list_rules",
     "list_sync_runs",

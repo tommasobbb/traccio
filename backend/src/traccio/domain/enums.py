@@ -601,3 +601,45 @@ class BucketGranularity(StrEnum):
     DAY = "day"
     WEEK = "week"
     MONTH = "month"
+
+
+class RecurringCadence(StrEnum):
+    """How often a recurring series repeats (ADR 0040).
+
+    Attributes
+    ----------
+    WEEKLY : str
+        About every 7 days.
+    MONTHLY : str
+        About once a calendar month.
+    YEARLY : str
+        About once a year.
+    """
+
+    WEEKLY = "weekly"
+    MONTHLY = "monthly"
+    YEARLY = "yearly"
+
+
+class RecurringStatus(StrEnum):
+    """Whether a confirmed recurring series is still being charged (ADR 0040).
+
+    Derived on every read from the matching transactions, never stored.
+
+    Attributes
+    ----------
+    ACTIVE : str
+        The last occurrence is recent enough for the cadence; it counts
+        towards the monthly fixed-cost total.
+    STOPPED : str
+        The last occurrence is older than 1.5 cadence periods: probably
+        cancelled. Listed, but excluded from the total.
+    NOT_FOUND : str
+        No transaction since the tracking start matches the series any more
+        (or the normalization rules changed under it). Listed so the user can
+        remove it; excluded from the total.
+    """
+
+    ACTIVE = "active"
+    STOPPED = "stopped"
+    NOT_FOUND = "not_found"

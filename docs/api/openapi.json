@@ -2291,6 +2291,280 @@
         "title": "ReceivableTotalResponse",
         "type": "object"
       },
+      "RecurringCadence": {
+        "description": "How often a recurring series repeats (ADR 0040).\n\nAttributes\n----------\nWEEKLY : str\n    About every 7 days.\nMONTHLY : str\n    About once a calendar month.\nYEARLY : str\n    About once a year.",
+        "enum": [
+          "weekly",
+          "monthly",
+          "yearly"
+        ],
+        "title": "RecurringCadence",
+        "type": "string"
+      },
+      "RecurringOverviewResponse": {
+        "description": "Everything the Ricorrenti card and screen need in one response.\n\nAttributes\n----------\nseries : list[RecurringSeriesResponse]\n    Confirmed series: active ones first by monthly cost, then stopped,\n    then not found.\nmonthly_total : int\n    Sum of ``monthly_amount`` over active series in ``currency``, positive\n    minor units. Series in other currencies are listed but not summed.\ncurrency : str\n    The base currency ``monthly_total`` is in.\nsuggestion_count : int\n    How many detected series await confirmation.",
+        "properties": {
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "monthly_total": {
+            "title": "Monthly Total",
+            "type": "integer"
+          },
+          "series": {
+            "items": {
+              "$ref": "#/components/schemas/RecurringSeriesResponse"
+            },
+            "title": "Series",
+            "type": "array"
+          },
+          "suggestion_count": {
+            "title": "Suggestion Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "series",
+          "monthly_total",
+          "currency",
+          "suggestion_count"
+        ],
+        "title": "RecurringOverviewResponse",
+        "type": "object"
+      },
+      "RecurringSeriesRequest": {
+        "description": "Body naming a detected series, to confirm or to ignore it.\n\nEcho the suggestion's own fields back.\n\nAttributes\n----------\nseries_key : str\n    The suggestion's ``series_key``.\ncurrency : str\n    The suggestion's ``currency``.\ntypical_amount : int\n    The suggestion's ``typical_amount`` (positive minor units).",
+        "properties": {
+          "currency": {
+            "maxLength": 3,
+            "minLength": 3,
+            "title": "Currency",
+            "type": "string"
+          },
+          "series_key": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Series Key",
+            "type": "string"
+          },
+          "typical_amount": {
+            "exclusiveMinimum": 0.0,
+            "title": "Typical Amount",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "series_key",
+          "currency",
+          "typical_amount"
+        ],
+        "title": "RecurringSeriesRequest",
+        "type": "object"
+      },
+      "RecurringSeriesResponse": {
+        "description": "One confirmed series with its state derived at read time.\n\nAttributes\n----------\nid : UUID\n    Stable identifier; ``DELETE /recurring/{id}`` removes it.\ndisplay_name : str\n    Label to show.\ncadence : RecurringCadence\n    Weekly, monthly or yearly.\ncurrency : str\n    ISO 4217 code of the charges.\nstatus : RecurringStatus\n    ``active`` counts towards the total; ``stopped`` and ``not_found`` do\n    not.\namount : int or None\n    Latest charge, positive minor units; ``None`` when ``not_found``.\nmonthly_amount : int\n    ``amount`` per month; ``0`` when ``not_found``.\noccurrences : int\n    How many transactions currently match.\nlast_date : date or None\n    Date of the latest charge.\nnext_expected_date : date or None\n    When the next charge is due; set only while ``active``.\ncategory_id : UUID or None\n    The latest charge's effective category.",
+        "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "cadence": {
+            "$ref": "#/components/schemas/RecurringCadence"
+          },
+          "category_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Id"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "last_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Date"
+          },
+          "monthly_amount": {
+            "title": "Monthly Amount",
+            "type": "integer"
+          },
+          "next_expected_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Expected Date"
+          },
+          "occurrences": {
+            "title": "Occurrences",
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RecurringStatus"
+          }
+        },
+        "required": [
+          "id",
+          "display_name",
+          "cadence",
+          "currency",
+          "status",
+          "amount",
+          "monthly_amount",
+          "occurrences",
+          "last_date",
+          "next_expected_date",
+          "category_id"
+        ],
+        "title": "RecurringSeriesResponse",
+        "type": "object"
+      },
+      "RecurringStatus": {
+        "description": "Whether a confirmed recurring series is still being charged (ADR 0040).\n\nDerived on every read from the matching transactions, never stored.\n\nAttributes\n----------\nACTIVE : str\n    The last occurrence is recent enough for the cadence; it counts\n    towards the monthly fixed-cost total.\nSTOPPED : str\n    The last occurrence is older than 1.5 cadence periods: probably\n    cancelled. Listed, but excluded from the total.\nNOT_FOUND : str\n    No transaction since the tracking start matches the series any more\n    (or the normalization rules changed under it). Listed so the user can\n    remove it; excluded from the total.",
+        "enum": [
+          "active",
+          "stopped",
+          "not_found"
+        ],
+        "title": "RecurringStatus",
+        "type": "string"
+      },
+      "RecurringSuggestionResponse": {
+        "description": "One detected series as returned to the client.\n\nMirrors :class:`~traccio.services.recurring.RecurringSuggestion`.\n\nAttributes\n----------\nseries_key : str\n    Normalized counterparty key; echo it back to confirm or ignore.\ncurrency : str\n    ISO 4217 code of the charges.\ncadence : RecurringCadence\n    Weekly, monthly or yearly.\ndisplay_name : str\n    Label to show.\namount : int\n    Latest charge, positive minor units.\ntypical_amount : int\n    Median charge, positive minor units; echo it back to confirm or ignore.\nmonthly_amount : int\n    ``amount`` expressed per month.\noccurrences : int\n    How many transactions form the series.\nlast_date : date\n    Date of the latest charge.\nnext_expected_date : date\n    When the next charge is due.\ncategory_id : UUID or None\n    The latest charge's effective category.\ntransaction_ids : list[UUID]\n    The charges forming the series, oldest first.",
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "integer"
+          },
+          "cadence": {
+            "$ref": "#/components/schemas/RecurringCadence"
+          },
+          "category_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Id"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "last_date": {
+            "format": "date",
+            "title": "Last Date",
+            "type": "string"
+          },
+          "monthly_amount": {
+            "title": "Monthly Amount",
+            "type": "integer"
+          },
+          "next_expected_date": {
+            "format": "date",
+            "title": "Next Expected Date",
+            "type": "string"
+          },
+          "occurrences": {
+            "title": "Occurrences",
+            "type": "integer"
+          },
+          "series_key": {
+            "title": "Series Key",
+            "type": "string"
+          },
+          "transaction_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Transaction Ids",
+            "type": "array"
+          },
+          "typical_amount": {
+            "title": "Typical Amount",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "series_key",
+          "currency",
+          "cadence",
+          "display_name",
+          "amount",
+          "typical_amount",
+          "monthly_amount",
+          "occurrences",
+          "last_date",
+          "next_expected_date",
+          "category_id",
+          "transaction_ids"
+        ],
+        "title": "RecurringSuggestionResponse",
+        "type": "object"
+      },
+      "RecurringSuggestionsResponse": {
+        "description": "Envelope for the recurring-suggestions list.\n\nAttributes\n----------\nsuggestions : list[RecurringSuggestionResponse]\n    Detected series, most expensive per month first.",
+        "properties": {
+          "suggestions": {
+            "items": {
+              "$ref": "#/components/schemas/RecurringSuggestionResponse"
+            },
+            "title": "Suggestions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "suggestions"
+        ],
+        "title": "RecurringSuggestionsResponse",
+        "type": "object"
+      },
       "ReimbursementResponse": {
         "description": "One reimbursement as returned to the client.\n\nProjects :class:`~traccio.domain.models.Reimbursement`. Amounts are positive\nmagnitudes in the advance's currency.\n\nAttributes\n----------\nid : UUID\n    Stable identifier of the reimbursement.\nadvance_id : UUID\n    The advance this reimbursement pays back.\namount : int\n    The amount paid back, a positive magnitude (cents).\ncurrency : str\n    ISO 4217 code of ``amount`` (the advance's currency).\ntransaction_id : UUID or None\n    The linked incoming transaction, or ``None`` for a manual cash entry.\nparticipant_id : UUID or None\n    The participant this reimbursement is attributed to (ADR 0012), or\n    ``None`` for an unattributed one.\nnote : str or None\n    Optional free-text note.\ncreated_at : datetime\n    When the reimbursement was recorded (timezone-aware, UTC).",
         "properties": {
@@ -5911,6 +6185,257 @@
           }
         },
         "summary": "Preview Import"
+      }
+    },
+    "/recurring": {
+      "get": {
+        "description": "Confirmed series, the monthly fixed-cost total, and the suggestion count.\n\nFloored at the user's tracking start like every detection (ADR 0025).\n``monthly_total`` sums only active series in the base currency.\n\nParameters\n----------\nsession : Session\n    Request-scoped database session.\nuser_id : UUID\n    The user whose series to read.\ntracking_start : date or None\n    The user's tracking-start floor.\n\nReturns\n-------\nRecurringOverviewResponse\n    The overview.",
+        "operationId": "recurring_overview_recurring_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecurringOverviewResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Recurring Overview"
+      }
+    },
+    "/recurring/confirm": {
+      "post": {
+        "description": "Confirm a detected series so it is tracked.\n\nDetection is re-run so the stored cadence, anchor and label come from the\nserver, not the client: ``409 already_confirmed`` if a confirmed series\nalready covers it, ``422 not_detected`` if it no longer qualifies (e.g. a\nstale screen).\n\nParameters\n----------\nbody : RecurringSeriesRequest\n    The suggestion's key, currency and typical amount.\nsession : Session\n    Request-scoped database session.\nuser_id : UUID\n    The user confirming.\ntracking_start : date or None\n    The user's tracking-start floor.\n\nReturns\n-------\nRecurringSeriesResponse\n    The new series with its current state.",
+        "operationId": "confirm_recurring_recurring_confirm_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecurringSeriesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecurringSeriesResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Confirm Recurring"
+      }
+    },
+    "/recurring/reject": {
+      "post": {
+        "description": "Ignore a detected series so it is not suggested again. Idempotent.\n\nParameters\n----------\nbody : RecurringSeriesRequest\n    The suggestion's key, currency and typical amount.\nsession : Session\n    Request-scoped database session.\nuser_id : UUID\n    The user ignoring it.",
+        "operationId": "reject_recurring_recurring_reject_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecurringSeriesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reject Recurring"
+      }
+    },
+    "/recurring/suggestions": {
+      "get": {
+        "description": "Detected series not yet confirmed or ignored.\n\nComputed on demand and **read-only**.\n\nParameters\n----------\nsession : Session\n    Request-scoped database session.\nuser_id : UUID\n    The user whose transactions to search.\ntracking_start : date or None\n    The user's tracking-start floor; detection ignores rows before it.\n\nReturns\n-------\nRecurringSuggestionsResponse\n    The suggestions, most expensive per month first.",
+        "operationId": "recurring_suggestions_recurring_suggestions_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecurringSuggestionsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Recurring Suggestions"
+      }
+    },
+    "/recurring/{series_id}": {
+      "delete": {
+        "description": "Stop tracking a confirmed series. ``404`` if unknown or not the caller's.\n\nRemoving does not dismiss: if the charges continue, the series may be\nsuggested again.\n\nParameters\n----------\nseries_id : UUID\n    The series to remove.\nsession : Session\n    Request-scoped database session.\nuser_id : UUID\n    The user the series belongs to.",
+        "operationId": "remove_recurring_recurring__series_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "series_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Series Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Recurring"
       }
     },
     "/rules": {
