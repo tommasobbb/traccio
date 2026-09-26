@@ -518,6 +518,118 @@
         "title": "BucketSummaryResponse",
         "type": "object"
       },
+      "BudgetAmountRequest": {
+        "description": "``POST /budgets/{id}/amount`` body.\n\nAttributes\n----------\namount : int\n    The new monthly cap, positive minor units.",
+        "properties": {
+          "amount": {
+            "exclusiveMinimum": 0.0,
+            "title": "Amount",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "amount"
+        ],
+        "title": "BudgetAmountRequest",
+        "type": "object"
+      },
+      "BudgetCreateRequest": {
+        "description": "``POST /budgets`` body.\n\nAttributes\n----------\ncategory_id : UUID\n    The category to budget.\namount : int\n    The monthly cap, positive minor units.",
+        "properties": {
+          "amount": {
+            "exclusiveMinimum": 0.0,
+            "title": "Amount",
+            "type": "integer"
+          },
+          "category_id": {
+            "format": "uuid",
+            "title": "Category Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "category_id",
+          "amount"
+        ],
+        "title": "BudgetCreateRequest",
+        "type": "object"
+      },
+      "BudgetOverviewResponse": {
+        "description": "``GET /budgets``: every budget against one period.\n\nAttributes\n----------\ncurrency : str\n    The base currency budgets and spending are expressed in.\nbudgets : list[BudgetResponse]\n    Most used first.\nexcluded_currencies : list[str]\n    Other currencies with spending in the period, not counted.",
+        "properties": {
+          "budgets": {
+            "items": {
+              "$ref": "#/components/schemas/BudgetResponse"
+            },
+            "title": "Budgets",
+            "type": "array"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "excluded_currencies": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Excluded Currencies",
+            "type": "array"
+          }
+        },
+        "required": [
+          "currency",
+          "budgets",
+          "excluded_currencies"
+        ],
+        "title": "BudgetOverviewResponse",
+        "type": "object"
+      },
+      "BudgetResponse": {
+        "description": "One budget measured against the requested period.\n\nAttributes\n----------\nid : UUID\n    The budget.\ncategory_id : UUID\n    The budgeted category, root or child.\namount : int\n    The monthly cap, positive minor units.\ncurrency : str\n    ISO 4217 code of every figure.\nspent : int\n    The category's spending in the period, positive minor units.\nremaining : int\n    ``amount - spent``; negative once over.\nover : bool\n    Whether ``spent`` exceeds ``amount``.",
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "integer"
+          },
+          "category_id": {
+            "format": "uuid",
+            "title": "Category Id",
+            "type": "string"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "over": {
+            "title": "Over",
+            "type": "boolean"
+          },
+          "remaining": {
+            "title": "Remaining",
+            "type": "integer"
+          },
+          "spent": {
+            "title": "Spent",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "category_id",
+          "amount",
+          "currency",
+          "spent",
+          "remaining",
+          "over"
+        ],
+        "title": "BudgetResponse",
+        "type": "object"
+      },
       "CategoriesResponse": {
         "description": "Envelope for the categories list.\n\nA wrapper object rather than a bare array leaves room for metadata later\nwithout breaking the generated Swift client.\n\nAttributes\n----------\ncategories : list[CategoryResponse]\n    The user's categories: each root, alphabetically, immediately\n    followed by its own children, also alphabetically (see\n    :func:`~traccio.db.repositories.list_categories`).",
         "properties": {
@@ -4311,6 +4423,245 @@
           }
         },
         "summary": "Write Off Advance"
+      }
+    },
+    "/budgets": {
+      "get": {
+        "description": "Measure every budget against ``[start, end)``.\n\nSpending is the dashboard's own figure for the same period and category\n(see :mod:`traccio.services.budgets`), in the base currency.\n\nParameters\n----------\nsession : Session\n    Request-scoped database session.\nuser_id : UUID\n    The user whose budgets to read.\nstart : datetime\n    Inclusive start of the period.\nend : datetime\n    Exclusive end of the period.\ntracking_start : date or None\n    The user's tracking-start floor.\nmeal_vouchers_enabled : bool\n    Whether voucher-account spending is left out.\n\nReturns\n-------\nBudgetOverviewResponse\n    The budgets, most used first.\n\nRaises\n------\nHTTPException\n    422 ``invalid_period`` if ``end`` is not after ``start``.",
+        "operationId": "list_budgets_budgets_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "start",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "title": "Start",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "end",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "title": "End",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BudgetOverviewResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Budgets"
+      },
+      "post": {
+        "description": "Budget a category, in the base currency.\n\nParameters\n----------\nbody : BudgetCreateRequest\n    The category and its monthly cap.\nsession : Session\n    Request-scoped database session.\nuser_id : UUID\n    The user setting it.\n\nReturns\n-------\nBudgetResponse\n    The new budget, not yet measured (``spent`` is 0).\n\nRaises\n------\nHTTPException\n    404 if the category is unknown or not the caller's; 409\n    ``already_budgeted`` if it already has a budget.",
+        "operationId": "create_budget_budgets_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BudgetCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BudgetResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Budget"
+      }
+    },
+    "/budgets/{budget_id}": {
+      "delete": {
+        "description": "Stop budgeting a category. ``404`` if unknown or not the caller's.\n\nParameters\n----------\nbudget_id : UUID\n    The budget to remove.\nsession : Session\n    Request-scoped database session.\nuser_id : UUID\n    The user the budget belongs to.",
+        "operationId": "delete_budget_budgets__budget_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "budget_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Budget Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Budget"
+      }
+    },
+    "/budgets/{budget_id}/amount": {
+      "post": {
+        "description": "Change a budget's monthly cap. ``404`` if unknown or not the caller's.\n\nParameters\n----------\nbudget_id : UUID\n    The budget to change.\nbody : BudgetAmountRequest\n    The new cap.\nsession : Session\n    Request-scoped database session.\nuser_id : UUID\n    The user the budget belongs to.\n\nReturns\n-------\nBudgetResponse\n    The updated budget, not yet measured (``spent`` is 0).",
+        "operationId": "set_budget_amount_budgets__budget_id__amount_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "budget_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Budget Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BudgetAmountRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BudgetResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Budget Amount"
       }
     },
     "/categories": {

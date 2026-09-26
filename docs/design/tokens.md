@@ -128,8 +128,8 @@ an amount.
 | Token         | Hex (light) | Hex (dark) | Swift name              | Use                                   |
 | ------------- | --------- | --------- | ------------------------ | ---------------------------------------- |
 | Income        | `#248A3D` | `#30D158` | `Palette.income`         | Positive amounts (salary, reimbursement) |
-| Warning       | `#C2660A` | `#FF9F0A` | `Palette.warning`        | Consent-expiry banner icon               |
-| Warning ink   | `#8A4B08` | `#FFB454` | `Palette.warningInk`     | Consent-expiry banner title text (`warning` itself is too low-contrast for small bold text on `warningTint`) |
+| Warning       | `#C2660A` | `#FF9F0A` | `Palette.warning`        | Consent-expiry banner icon; an over-budget bar (ADR 0041) |
+| Warning ink   | `#8A4B08` | `#FFB454` | `Palette.warningInk`     | Consent-expiry banner title text (`warning` itself is too low-contrast for small bold text on `warningTint`); a budget's "Sforato di" line |
 | Warning tint  | `#FFF1DE` | `#3A2410` | `Palette.warningTint`    | Consent-expiry banner background         |
 | Warning border| `#FFD8A8` | `#6B4A1E` | `Palette.warningBorder`  | Consent-expiry banner border             |
 | Status dot    | `#FF9500` | `#FF9F0A` | `Palette.statusWarn`     | Connection status dot (expiring soon)    |

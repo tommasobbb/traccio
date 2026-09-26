@@ -842,9 +842,19 @@ suggested until the user confirms it.
 
 ## Budget
 
-A user-defined spending limit for a `Category` over a period. Computed from
-effective categories, so confirming a category can retroactively change
+A user-defined monthly spending limit for a `Category` (ADR 0041). Computed
+from effective categories, so confirming a category can retroactively change
 whether a budget was exceeded. That is intended.
+
+- **Only the cap is stored** — one per category, in the base currency, the
+  same every month. No rollover: each calendar month starts from zero.
+- **Spent** is the category's spending on Panoramica for the same month,
+  never a separate figure: a root reads its rollup (children included), a
+  child reads itself; advances count at the user's share; voucher spend and
+  days before the tracking start are left out. Only base-currency movements
+  count; other currencies are reported, not converted.
+- **Over** once spent exceeds the cap; spending exactly the cap is not over.
+- Deleting a category deletes its budget.
 
 ---
 
