@@ -16,6 +16,7 @@ from traccio.api.deps import build_bank_provider, require_api_token
 from traccio.api.routers import (
     accounts_router,
     advances_router,
+    budgets_router,
     categories_router,
     connections_callback_router,
     connections_router,
@@ -136,6 +137,7 @@ def create_app() -> FastAPI:
     protected.include_router(categories_router)
     protected.include_router(rules_router)
     protected.include_router(dashboard_router)
+    protected.include_router(budgets_router)
     protected.include_router(settings_router)
 
     app.include_router(health_router)

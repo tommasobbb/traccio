@@ -17,6 +17,7 @@ from traccio.db.models import (
     CategoryRow,
     TransactionRow,
 )
+from traccio.db.repositories.budgets import delete_budgets_for_category
 from traccio.db.repositories.rules import delete_rules_for_category
 from traccio.domain.categories import default_categories
 from traccio.domain.enums import (
@@ -184,7 +185,8 @@ def delete_category(session: Session, *, user_id: UUID, category_id: UUID) -> Ca
     engine will re-fill it later. Also deletes every :class:`Rule` targeting this
     category (see :func:`delete_rules_for_category`): a rule pointing at a
     deleted category is broken, and the automation layer is disposable by the
-    same reasoning. Both cleared explicitly (not via a DB cascade) to stay
+    same reasoning — and its budget (ADR 0041), which means nothing without it.
+    All cleared explicitly (not via a DB cascade) to stay
     portable across SQLite and PostgreSQL, and so the delete does not violate a
     plain foreign key.
 
@@ -226,6 +228,7 @@ def delete_category(session: Session, *, user_id: UUID, category_id: UUID) -> Ca
         .values(suggested_category_id=None)
     )
     delete_rules_for_category(session, user_id=user_id, category_id=category_id)
+    delete_budgets_for_category(session, user_id=user_id, category_id=category_id)
     session.delete(row)
     return category
 

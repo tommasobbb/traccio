@@ -28,6 +28,7 @@ unchanged.
 
 from traccio.db.models.accounts import AccountRow
 from traccio.db.models.advances import AdvanceParticipantRow, AdvanceRow, ReimbursementRow
+from traccio.db.models.budgets import CategoryBudgetRow
 from traccio.db.models.categories import CategoryRow
 from traccio.db.models.connections import ConnectionRow
 from traccio.db.models.events import EventRow
@@ -43,6 +44,7 @@ __all__ = [
     "AccountRow",
     "AdvanceParticipantRow",
     "AdvanceRow",
+    "CategoryBudgetRow",
     "CategoryRow",
     "ConnectionRow",
     "EventRow",

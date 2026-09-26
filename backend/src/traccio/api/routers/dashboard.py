@@ -11,7 +11,7 @@ amounts.
 """
 
 from collections.abc import Callable, Mapping, Sequence
-from datetime import UTC, date, datetime, time, tzinfo
+from datetime import UTC, date, datetime, tzinfo
 from typing import Annotated
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -54,6 +54,7 @@ from traccio.domain.enums import AccountKind, BucketGranularity
 from traccio.domain.fx import MissingRate, to_base_currency
 from traccio.domain.models import Transaction
 from traccio.domain.money import Money
+from traccio.domain.tracking import clamp_period_start
 from traccio.providers.frankfurter import FrankfurterClient
 from traccio.services.advance_shares import fetch_advance_pool
 from traccio.services.advances import spending_shares
@@ -249,15 +250,9 @@ def dashboard_summary(
     # *here*, so the same clamped start drives both the transaction fetch and
     # ``summarize``'s bucket grid / average-daily-spending — clamping only the
     # query would leave empty leading buckets and a wrong daily average.
-    def _clamp(value: datetime | None) -> datetime | None:
-        if tracking_start is None:
-            return value
-        floor = datetime.combine(tracking_start, time.min, tzinfo=UTC)
-        return floor if value is None else max(value, floor)
-
-    start = _clamp(start)
+    start = clamp_period_start(start, tracking_start)
     if compare_start is not None and compare_end is not None:
-        compare_start = _clamp(compare_start)
+        compare_start = clamp_period_start(compare_start, tracking_start)
 
     found = list_transactions_in_period(session, user_id, start=start, end=end)
     # Fetched once, not once per period: the comparison period below reuses

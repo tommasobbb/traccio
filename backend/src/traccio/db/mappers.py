@@ -19,6 +19,7 @@ from traccio.db.models import (
     AccountRow,
     AdvanceParticipantRow,
     AdvanceRow,
+    CategoryBudgetRow,
     CategoryRow,
     ConnectionRow,
     EventRow,
@@ -29,6 +30,7 @@ from traccio.db.models import (
     TransactionRow,
     TransferRow,
 )
+from traccio.domain.budgets import CategoryBudget
 from traccio.domain.models import (
     Account,
     Advance,
@@ -261,6 +263,32 @@ def row_to_transfer(row: TransferRow) -> Transfer:
         outgoing_transaction_id=row.outgoing_transaction_id,
         incoming_transaction_id=row.incoming_transaction_id,
         created_at=row.created_at,
+    )
+
+
+def category_budget_to_row(budget: CategoryBudget) -> CategoryBudgetRow:
+    """Translate a domain :class:`CategoryBudget` into a :class:`CategoryBudgetRow`."""
+    return CategoryBudgetRow(
+        id=budget.id,
+        user_id=budget.user_id,
+        category_id=budget.category_id,
+        amount=budget.amount,
+        currency=budget.currency,
+        created_at=budget.created_at,
+        updated_at=budget.updated_at,
+    )
+
+
+def row_to_category_budget(row: CategoryBudgetRow) -> CategoryBudget:
+    """Translate a :class:`CategoryBudgetRow` into a domain :class:`CategoryBudget`."""
+    return CategoryBudget(
+        id=row.id,
+        user_id=row.user_id,
+        category_id=row.category_id,
+        amount=row.amount,
+        currency=row.currency,
+        created_at=row.created_at,
+        updated_at=row.updated_at,
     )
 
 

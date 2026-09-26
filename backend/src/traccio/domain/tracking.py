@@ -83,3 +83,29 @@ def is_within_tracking(transaction: Transaction, tracking_start: date | None) ->
     if when is None:
         return False
     return as_aware_utc(when) >= datetime.combine(tracking_start, time.min, tzinfo=UTC)
+
+
+def clamp_period_start(start: datetime | None, tracking_start: date | None) -> datetime | None:
+    """Raise a period's inclusive start to the tracking-start floor.
+
+    Applied to a requested period *before* anything is fetched or bucketed, so
+    the same clamped start drives both the transaction query and any
+    per-day figure derived from the period's length (ADR 0024).
+
+    Parameters
+    ----------
+    start : datetime or None
+        The requested inclusive start; ``None`` means open-ended.
+    tracking_start : date or None
+        The user's floor; ``None`` leaves ``start`` unchanged.
+
+    Returns
+    -------
+    datetime or None
+        The later of ``start`` and the floor's first instant (UTC); the floor
+        itself when ``start`` is open-ended; ``start`` when there is no floor.
+    """
+    if tracking_start is None:
+        return start
+    floor = datetime.combine(tracking_start, time.min, tzinfo=UTC)
+    return floor if start is None else max(start, floor)
