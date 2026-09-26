@@ -154,6 +154,15 @@ actor FakeAPIClient: APIClientProtocol {
     var confirmedRecurringKeys: [String] = []
     var rejectedRecurringKeys: [String] = []
     var deletedRecurringIDs: [UUID] = []
+    var budgetOverviewToReturn = BudgetOverviewResponse(
+        currency: "EUR", budgets: [], excludedCurrencies: []
+    )
+    var budgetOverviewError: Error?
+    var budgetOverviewRequests: [(start: Date, end: Date)] = []
+    var budgetWriteError: Error?
+    var createdBudgets: [(categoryID: UUID, amount: Int)] = []
+    var budgetAmountUpdates: [(id: UUID, amount: Int)] = []
+    var deletedBudgetIDs: [UUID] = []
     var eventsToReturn: [EventResponse] = []
     var eventsError: Error?
     var eventToReturn: EventResponse?

@@ -3,7 +3,8 @@ import TraccioCore
 
 /// The "Altro" tab — the container for every *feature* screen that doesn't
 /// fit the three daily-use tabs (Panoramica, Movimenti, Conti) but is a real
-/// thing the user does, not a setting: Eventi, Anticipi, Categorie e regole.
+/// thing the user does, not a setting: Eventi, Anticipi, Categorie e regole,
+/// Budget.
 /// Revises ADR 0009's fourth tab (`docs/decisions/0033-more-tab-and-settings-corner.md`) —
 /// the settings-shaped screens that ADR named as this tab's reason for
 /// existing (Inizio tracciamento, biometric lock, backup/export) moved to
@@ -41,6 +42,13 @@ struct MoreView: View {
                         )
                     } label: {
                         row(title: "Categorie e regole", systemImage: "tag")
+                    }
+                    .buttonStyle(.plain)
+                    Divider().overlay(Palette.separator)
+                    NavigationLink {
+                        BudgetsView()
+                    } label: {
+                        row(title: "Budget", systemImage: "gauge.with.dots.needle.33percent")
                     }
                     .buttonStyle(.plain)
                 }
