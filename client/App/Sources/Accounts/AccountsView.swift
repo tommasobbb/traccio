@@ -388,8 +388,9 @@ struct AccountsView: View {
             }
             Spacer()
             syncButton(connection)
-            disconnectMenu(connection)
         }
+        .contentShape(Rectangle())
+        .contextMenu { disconnectContextMenuItems(connection) }
     }
 
     /// A connection with exactly one account: the institution's own wordmark
@@ -445,8 +446,8 @@ struct AccountsView: View {
             .accessibilityLabel("\(title) — modifica conto")
 
             syncButton(connection)
-            disconnectMenu(connection)
         }
+        .contextMenu { disconnectContextMenuItems(connection) }
     }
 
     /// Whether `alias` is nothing but a copy of the institution's own name —
@@ -499,33 +500,35 @@ struct AccountsView: View {
         )
     }
 
-    /// The one destructive action a connection offers (ADR 0039): tapping it
-    /// loads the deletion preview and, on success, assigns `pendingDisconnect`
-    /// — the `@State` that stages `.confirmationDialog` — synchronously the
-    /// moment the `await` resumes; nothing is deleted from here directly.
-    /// `IconButtonLabel` (not `IconButton`, which wraps a `Button`) is what
-    /// lets this wear the same circular chrome as `syncButton` while being a
-    /// `Menu`'s label instead — `RuleRow`'s overflow menu is the existing
-    /// precedent for the menu chrome itself.
-    private func disconnectMenu(_ connection: ConnectionResponse) -> some View {
-        Menu {
-            Button(role: .destructive) {
-                Task {
-                    guard let preview = await model.loadDisconnectPreview(connectionID: connection.id)
-                    else { return }
-                    pendingDisconnect = AccountsViewModel.PendingDisconnect(
-                        connectionID: connection.id,
-                        institutionName: connection.institutionName,
-                        preview: preview
-                    )
-                }
-            } label: {
-                Label("Scollega", systemImage: "xmark.circle")
+    /// The one destructive action a connection offers (ADR 0039), reached by
+    /// long-pressing its header/card — not a persistent second icon beside
+    /// `syncButton`: an earlier version put "Scollega" behind its own
+    /// always-visible `Menu` icon there, which took just enough width from
+    /// `statusRow`'s line to bring back the exact truncation
+    /// `automaticSyncLine`'s doc comment already describes fixing once
+    /// ("there is room for the whole word") — a regression, found and
+    /// reverted the same day. A `.contextMenu`, not a `Menu`, costs no
+    /// layout width at all.
+    ///
+    /// Tapping it loads the deletion preview and, on success, assigns
+    /// `pendingDisconnect` — the `@State` that stages `.confirmationDialog`
+    /// — synchronously the moment the `await` resumes; nothing is deleted
+    /// from here directly.
+    @ViewBuilder
+    private func disconnectContextMenuItems(_ connection: ConnectionResponse) -> some View {
+        Button(role: .destructive) {
+            Task {
+                guard let preview = await model.loadDisconnectPreview(connectionID: connection.id)
+                else { return }
+                pendingDisconnect = AccountsViewModel.PendingDisconnect(
+                    connectionID: connection.id,
+                    institutionName: connection.institutionName,
+                    preview: preview
+                )
             }
         } label: {
-            IconButtonLabel(systemImage: "ellipsis")
+            Label("Scollega", systemImage: "xmark.circle")
         }
-        .accessibilityLabel("Altre azioni per \(connection.institutionName)")
     }
 
     private func statusDotColor(for state: ConsentState) -> Color {
