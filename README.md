@@ -1,5 +1,8 @@
 # Traccio
 
+> **Archived.** Traccio is no longer developed: its successor is
+> [Spiccioli](https://github.com/tommasobbb/spiccioli), rebuilt from what was learned here.
+
 A personal finance tracker: aggregates bank accounts via Open Banking APIs
 and categorizes transactions. Two deliverables from one repo — a Python
 backend and a native SwiftUI client (iOS + macOS).
